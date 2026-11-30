@@ -26,7 +26,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      SPECS: bootstrap-config collector-inputs collector-outputs executor-initialize relay-claim relay-guest-api
       IMPLEMENTATION: buildwarden/buildwarden
       IMAGE: ghcr.io/buildwarden/relay
       TARGET: tools/conformance/targets/relay-oci.toml
@@ -46,9 +45,13 @@ jobs:
             ARM64) arch=arm64 ;;
             *) echo "no release binary is built for the runner's architecture $RUNNER_ARCH" >&2; exit 1 ;;
           esac
+          # The specifications are the Makefile's SPECS.
+          # shellcheck disable=SC2016 # $(SPECS) is make's, not the shell's
+          specs=$(make -s --no-print-directory --eval='workflow-specs: ; @echo $(SPECS)' workflow-specs)
+          [ -n "$specs" ] || { echo "the Makefile names no SPECS" >&2; exit 1; }
           mkdir -p "$RUNNER_TEMP/bin"
           : > "$RUNNER_TEMP/suites"
-          for dir in $SPECS; do
+          for dir in $specs; do
             version=$(git tag --list "$dir/v*" | sed "s|^$dir/||" \
               | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -V | tail -n 1 || true)
             if [ -z "$version" ]; then

@@ -1,7 +1,9 @@
 .PHONY: check check-docs check-suite check-coverage check-modules check-tidy check-release tidy vet test
 
 # The six specifications, each a Go module in its own directory, and the
-# harness they share. Every target that works on modules goes through these.
+# harness they share. Every target that works on modules goes through these,
+# and the release and implementations workflows read SPECS from here, so a new
+# specification is added to this line alone.
 SPECS := bootstrap-config collector-inputs collector-outputs executor-initialize relay-claim relay-guest-api
 MODULES := conformance $(SPECS)
 HARNESS := github.com/buildwarden/buildwarden-specs/conformance
