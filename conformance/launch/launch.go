@@ -6,7 +6,10 @@
 // runs as a process of this host; the exec and oci launchers for a relay,
 // which start each instance in the Linux sandbox (package sandbox), an exec
 // relay as a process and an oci relay as a container of the runtime the file
-// names; and the external launcher for a relay. A collector by oci and a
+// names; the external launcher for a relay; and, for a relay's release,
+// which is files and not a running component, an attachment that reads its
+// source and starts its binary for this host in the sandbox. A collector by
+// oci and a
 // collector that listens are not built yet: the format names them so that it
 // does not assume a collector is started as a process or is its own
 // claimant. A target that needs one of them is an error that says so, never
@@ -50,6 +53,8 @@ var ErrNotBuilt = errors.New("not built by this harness yet")
 // Attach makes the attachment of the target f describes.
 func Attach(f target.File) (attach.Attachment, error) {
 	switch {
+	case f.Role == "release":
+		return NewRelease(f.Path, f.Release.Source, filepath.Dir(f.Path), true)
 	case f.Role == "relay" && f.Launcher != "external":
 		return newSandboxRelay(f)
 	case f.Launcher == "oci":

@@ -40,6 +40,14 @@ type Declared struct {
 	Capture    bool
 	ReadBack   bool
 
+	// HostBinary and Launches are a release's: HostBinary is the name of
+	// the release's file of a binary for this host's platform whose entry
+	// lists the mode host, as its manifest states it, or empty when it has
+	// none; Launches says that the attachment can start a binary on this
+	// host. The launch cases need both.
+	HostBinary string
+	Launches   bool
+
 	// FreshInstances says that the harness can have a fresh instance for
 	// each case that ends one. Without it the target is one instance, and
 	// a case that ends its instance is not applicable.
@@ -60,6 +68,10 @@ func (f File) Declared() Declared {
 		d.FreshInstances = true
 	case "external":
 		d.FreshInstances = len(f.External.Request) > 0
+	}
+	if f.Role == "release" {
+		// A release's cases start what they need themselves.
+		d.FreshInstances = true
 	}
 	// required are the placeholders a start cannot leave without a value.
 	var names, required []string
@@ -94,4 +106,8 @@ func (f File) Declared() Declared {
 }
 
 // RunsOn reports whether the file declares the host operating system goos.
-func (f File) RunsOn(goos string) bool { return slices.Contains(f.OS, goos) }
+// A release runs on no host of its own: the harness starts its binary for
+// the host it runs on, so a release target runs on every host.
+func (f File) RunsOn(goos string) bool {
+	return f.Role == "release" || slices.Contains(f.OS, goos)
+}

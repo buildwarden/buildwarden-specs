@@ -7,9 +7,9 @@
 //
 // The format, key by key:
 //
-//	role     = "relay" | "collector"                 required
-//	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on
-//	launcher = "exec" | "oci" | "external"           required
+//	role     = "relay" | "collector" | "release"     required
+//	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on (not for a release)
+//	launcher = "exec" | "oci" | "external"           required (not for a release)
 //
 //	[exec]                                           launcher "exec": a program
 //	argv     = ["path", "--flag", "{placeholder}", ["--opt", "{script}"]]
@@ -47,6 +47,17 @@
 //	dir  = "{out}"                                   a directory in the disk layout, or
 //	argv = ["program", "{out}", "{dir}"]             a command that writes one into {dir}
 //
+//	[release]                                        role "release": a relay's release
+//	source = "https://..." | "path"                  its base location, or its manifest
+//
+// A release target is files, not a running component: it has no os, no
+// launcher and no launcher's table, and names no producer and no digest.
+// Its source is an https URL or a path, relative to the file's directory,
+// of the release's base location, the directory or URL that holds its
+// relay-release.json, or of the manifest itself (relay-release-forms). The
+// harness starts the release's binary for this host itself, in the Linux
+// sandbox, on the binary's launch interface.
+//
 // A key the format does not name is an error, so a misspelt key is never
 // silently left out.
 //
@@ -76,7 +87,7 @@ import (
 // that names one this harness does not know is an error that lists the ones
 // it does.
 var (
-	Roles       = []string{"relay", "collector"}
+	Roles       = []string{"relay", "collector", "release"}
 	Launchers   = []string{"exec", "oci", "external"}
 	OSes        = []string{"linux", "darwin", "windows"}
 	Modes       = []string{"host", "vm", "container"}
@@ -100,6 +111,14 @@ type File struct {
 
 	Relay     *Relay     `toml:"relay"`
 	Collector *Collector `toml:"collector"`
+	Release   *Release   `toml:"release"`
+}
+
+// Release is what a release target names: where the release is.
+type Release struct {
+	// Source is an https URL or a path, relative to the target file's
+	// directory, of the release's base location or of its manifest.
+	Source string `toml:"source"`
 }
 
 // Exec is the exec launcher's table: the program that is the component, run
@@ -257,6 +276,12 @@ func (f File) check() error {
 	if err := oneOf("role", f.Role, Roles); err != nil {
 		return err
 	}
+	if f.Role == "release" {
+		return f.checkRelease()
+	}
+	if f.Release != nil {
+		return fmt.Errorf("the table [release] is for a release target, and this target's role is %s", f.Role)
+	}
 	if len(f.OS) == 0 {
 		return fmt.Errorf("os is missing; it lists the host operating systems the target runs on, of %s", strings.Join(OSes, ", "))
 	}
@@ -292,6 +317,29 @@ func (f File) check() error {
 		}
 		return f.checkCollector()
 	}
+}
+
+// checkRelease checks a release target: a source, and nothing of a
+// running component's.
+func (f File) checkRelease() error {
+	switch {
+	case len(f.OS) > 0:
+		return errors.New("a release target has no os: it is files, and the harness starts its binary for this host itself")
+	case f.Launcher != "" || f.Exec != nil || f.OCI != nil || f.External != nil:
+		return errors.New("a release target has no launcher and no launcher's table: the harness starts the release's binary on its launch interface itself")
+	case f.Relay != nil || f.Collector != nil:
+		return errors.New("the tables [relay] and [collector] are for a running component, and this target's role is release")
+	case f.Release == nil:
+		return errors.New("a release target needs the table [release], with source, the release's base location or its manifest")
+	}
+	src := f.Release.Source
+	switch {
+	case src == "":
+		return errors.New("release.source is missing: an https URL or a path of the release's base location or of its manifest")
+	case strings.Contains(src, "://") && !strings.HasPrefix(src, "https://"):
+		return fmt.Errorf("release.source %q is a URL that is not https; a source is an https URL or a path", src)
+	}
+	return nil
 }
 
 func (f File) checkRelay() error {

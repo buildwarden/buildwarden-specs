@@ -3,8 +3,9 @@
 // suite runs, under plain go test, against the harness's own model of the
 // role it tests (the relay cases against package relay's relay in each of
 // its three modes, the collector cases against package collector's collector
-// in each form). It is not a launcher: the target-file format has no name for
-// it, and no command can select it.
+// in each form, and the release cases against the harness's fixture release,
+// package fixture's). It is not a launcher: the target-file format has no
+// name for it, and no command can select it.
 //
 // It gives the model, from memory, each thing a launcher gives a real relay
 // from the kernel: a fresh instance for each start; a claim endpoint; the
@@ -32,15 +33,19 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"sort"
 	"sync"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
+	"github.com/buildwarden/buildwarden-specs/conformance/launch"
 	"github.com/buildwarden/buildwarden-specs/conformance/memnet"
 	"github.com/buildwarden/buildwarden-specs/conformance/relay"
+	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
@@ -225,7 +230,8 @@ type Configuration struct {
 }
 
 // Configurations are the in-process configurations of role, in a fixed
-// order: for "relay" the three modes, and for "collector" the eight forms. A
+// order: for "relay" the three modes, for "collector" the eight forms, and
+// for "release" the conforming fixture release. A
 // module's go test runs its suite against each, so that each case runs at
 // least once where it applies.
 func Configurations(role string) []Configuration {
@@ -246,6 +252,43 @@ func Configurations(role string) []Configuration {
 			f := forms[n]
 			out = append(out, Configuration{Name: n, New: func() (attach.Attachment, error) { return Collector(f), nil }})
 		}
+	case "release":
+		out = append(out, Configuration{Name: "conforming", New: func() (attach.Attachment, error) { return Release(fixture.None) }})
 	}
 	return out
 }
+
+// Release is an attachment of the fixture release with fault f, written to
+// a directory of its own that closing the attachment removes. Its binary is
+// built for this host and started as a process of it, its claim endpoint
+// on loopback, where the command's launcher would start it in the Linux
+// sandbox.
+func Release(f fixture.Fault) (attach.Release, error) {
+	dir, err := os.MkdirTemp("", "bw-conformance-fixture-release-")
+	if err != nil {
+		return nil, err
+	}
+	if err := fixture.Write(context.Background(), dir, f); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("the fixture release %q: %w", f, err)
+	}
+	name := "fixture release"
+	if f != fixture.None {
+		name += " (" + string(f) + ")"
+	}
+	r, err := launch.NewRelease(name, dir, dir, false)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
+	return &ownedRelease{Release: r, dir: dir}, nil
+}
+
+// ownedRelease is a release attachment that removes its directory when it
+// is closed.
+type ownedRelease struct {
+	attach.Release
+	dir string
+}
+
+func (r *ownedRelease) Close() error { return errors.Join(r.Release.Close(), os.RemoveAll(r.dir)) }

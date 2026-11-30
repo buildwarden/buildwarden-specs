@@ -46,6 +46,16 @@ func (t *T) Network(s attach.Side) attach.Network {
 	return n
 }
 
+// Release is the release under test, for a case of the role "release". An
+// attachment that is not a release's fails the case.
+func (t *T) Release() attach.Release {
+	r, ok := t.a.(attach.Release)
+	if !ok {
+		t.Fatalf("the component under test is a %s, not a release", t.a.Declared().Role)
+	}
+	return r
+}
+
 // Instance is an instance of the component under test started with p: a
 // fresh one at each call for a case that ends its instance, and for any
 // other case the one that every such case started with p shares. An

@@ -10,6 +10,7 @@ package attach
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 
@@ -128,3 +129,36 @@ var ErrNoSide = errors.New("the component under test has no such side")
 // ErrNoFrames is wrapped by Instance.Frames's error for an instance that has
 // no frame link.
 var ErrNoFrames = errors.New("the instance has no frame link")
+
+// Release is the attachment of a relay's release (the role "release"): the
+// files its source gives, and the starts of its binary the cases make. A
+// release is not started as a whole, so its Start is an error; a case
+// reaches it through runner.T's Release.
+type Release interface {
+	Attachment
+	// Source is the release's source as the target gives it, which a
+	// case's failure names.
+	Source() string
+	// Manifest is the release's manifest, its bytes as its source gives
+	// them.
+	Manifest(ctx context.Context) ([]byte, error)
+	// Open opens the release's file name, relative to its base location.
+	Open(ctx context.Context, name string) (io.ReadCloser, error)
+	// StartHost starts the release's binary file name in host mode on the
+	// launch interface of relay-release-forms, with a frame socket, a claim
+	// endpoint and a claim token of the attachment's, and returns once it
+	// serves its claim endpoint: the instance, whose Claim names the
+	// endpoint and the token, and the network the endpoint is reached on.
+	// The caller stops the instance.
+	StartHost(ctx context.Context, name string) (Instance, Network, error)
+	// RunHost starts the release's binary file name in host mode on the
+	// launch interface less the value omit names ("mode", "claim-addr",
+	// "fd" or "token"), and waits for it to exit. It returns the exit
+	// status and what the binary wrote to its standard error, or an error
+	// when it did not exit within RefuseLimit, after which it was killed.
+	RunHost(ctx context.Context, name, omit string) (status int, stderr []byte, err error)
+}
+
+// Omissions are the values of the launch interface a host-mode start
+// needs, as RunHost's omit names them.
+var Omissions = []string{"mode", "claim-addr", "fd", "token"}

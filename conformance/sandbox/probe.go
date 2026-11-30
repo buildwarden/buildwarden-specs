@@ -51,8 +51,9 @@ func (p Probe) check(launcher string) error {
 }
 
 // reexecs reports whether a command that runs the target f, as effective user
-// euid, re-runs itself in a user namespace of its own: an exec relay, not run
-// as root, by a command that is not already the re-run one.
+// euid, re-runs itself in a user namespace of its own: an exec relay, or a
+// release whose binary the sandbox starts, not run as root, by a command that
+// is not already the re-run one.
 func reexecs(f target.File, euid int, inUserNS bool) bool {
-	return f.Role == "relay" && f.Launcher == "exec" && euid != 0 && !inUserNS
+	return (f.Role == "relay" && f.Launcher == "exec" || f.Role == "release") && euid != 0 && !inUserNS
 }
