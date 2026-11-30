@@ -1,0 +1,31 @@
+# The requirements of relay-release-forms/v1.md that no case of its suite checks, one to a
+# line: the identifier, a space and the reason (see the README's conventions).
+FORM-2 A requirement of the launcher, which the suite does not run: it checks a release, and a launcher is held to this when it adopts the specification (in buildwarden/buildwarden, each driver's M6 item).
+FORM-5 A requirement of the launcher, which the suite does not run: what a launcher makes of a manifest's members is seen only in the launcher, which adopts this at its M6 item.
+FORM-8 A recommendation to a release meant for general use, which the suite cannot tell from an operator's build for the one platform they run: a release conforms for the platforms it carries, so the suite requires no platform.
+FORM-11 The suite starts the binary for its own platform in host mode only, in the Linux sandbox; a start in container or vm mode needs an environment a driver's recipe or a shape builds, which the suite does not build (FORM-30's case checks host mode).
+FORM-12 Whether a binary runs in the memory its entry states needs an environment of that size, which the suite does not build.
+FORM-13 A requirement of the launcher, which the suite does not run.
+FORM-15 A requirement of a shape's document; version 1 defines no shape, and each shape's document is checked by its own directory's checks.
+FORM-16 A requirement of the launcher, which the suite does not run.
+FORM-18 A requirement of the launcher, which resolves native for the machine that executes its relay; the suite does not run a launcher.
+FORM-19 What makes a binary entry available is read by a launcher's resolver, which the suite does not run; the binaries a release carries are checked by the platform case.
+FORM-20 A requirement of the launcher's configuration, which the suite does not run; the suite reads the source its target file names.
+FORM-21 A requirement of the launcher reading a single-binary source; the suite checks releases with a manifest.
+FORM-22 A requirement of the launcher, which the suite does not run; the suite itself holds no producer's digest, key or signature, and its target names no producer.
+FORM-23 A requirement of the launcher, which the suite does not run.
+FORM-24 A requirement of the launcher, which the suite does not run.
+FORM-25 A requirement of the launcher's checks, which the suite does not run; the suite's own case compares each file with its own manifest as any operator may, which is not a launcher's check.
+FORM-26 A requirement of the launcher reading a single-binary source, which the suite does not run.
+FORM-27 A requirement of the launcher, which the suite does not run.
+FORM-31 Where the relay's log goes is seen only over a whole run; the suite does not assert on a component's output beyond FORM-29's refusals.
+FORM-32 A requirement of a vm-mode environment, which the suite does not build.
+FORM-33 A requirement of the environment, which a launcher, a recipe or a shape gives; the suite starts the binary on its own host, whose random source it does not control, so an unseeded source cannot be arranged.
+FORM-34 A requirement of the environment, which the suite does not build; the harness's host clock is not set apart from UTC to test it.
+FORM-35 A requirement of the environment, which a launcher, a recipe or a shape gives; the suite's sandbox gives the host-mode frame socket, and the container and vm environments are not built by it.
+FORM-36 A requirement of a container or vm environment, which the suite does not build.
+FORM-37 A requirement of the environment, and of the relay's disk use over a build, which the suite does not build or observe.
+FORM-38 A requirement of the environment, which the suite does not build.
+FORM-39 A requirement of the launcher, which the suite does not run.
+FORM-40 A requirement of the launcher's order of steps, which the suite does not run.
+FORM-41 A requirement of the launcher, which the suite does not run.
