@@ -94,6 +94,8 @@ func TestBuildLink(t *testing.T) {
 		{name: "around a documentation range", r: target.Relay{Link: "frames", BuildLink: link("203.0.0.0/16", "203.0.0.1", "203.0.0.2")}, wantErr: "overlaps 203.0.113.0/24"},
 		{name: "in the link range", r: target.Relay{Link: "ip", BuildLink: link("100.64.0.0/30", "100.64.0.1", "100.64.0.2")}, wantErr: "overlaps 100.64.0.0/24"},
 		{name: "on the pre-claim address", r: target.Relay{Link: "ip", BuildLink: link("10.0.2.0/30", "10.0.2.1", "10.0.2.2")}, wantErr: "overlaps 10.0.2.0/24"},
+		{name: "a segment in a documentation range", r: target.Relay{Link: "frames", BuildLink: link("10.100.0.0/30", "10.100.0.1", "10.100.0.2"), Segment: link("198.51.100.0/30", "198.51.100.1", "198.51.100.2")}, wantErr: "relay.segment 198.51.100.0/30 overlaps 198.51.100.0/24"},
+		{name: "with a segment", r: target.Relay{Link: "frames", BuildLink: link("10.100.0.0/30", "10.100.0.1", "10.100.0.2"), Segment: link("10.102.0.0/30", "10.102.0.1", "10.102.0.2")}, want: Link{Kind: "frames"}},
 		{name: "an unknown kind", r: target.Relay{Link: "vsock"}, wantErr: `relay.link "vsock" is none of frames, ip`},
 	}
 	for _, tt := range tests {

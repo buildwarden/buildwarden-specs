@@ -65,6 +65,12 @@ var (
 	// BuildLink is what a host-mode and a vm-mode attachment declare the
 	// harness sends as a claim's build_link.
 	BuildLink = target.BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"}
+	// Segment is the segment a host-mode relay of Relay is started with,
+	// and which its attachment states, for a claim without a build_link
+	// (relay-claim CLAIM-39). It is neither BuildLink nor the Go relay's
+	// default -subnet, and its addresses are in an order no default has,
+	// so that a case sees which segment the relay built its link on.
+	Segment = target.BuildLink{Prefix: "10.102.0.0/30", Relay: "10.102.0.2", Guest: "10.102.0.1"}
 	// VMInterface is the address on a vm-mode relay's build interface
 	// before a claim gives it one (CLAIM-38), and VMOtherAddresses and
 	// VMOtherRoutes those of its other interface, the upstream's, which a
@@ -85,13 +91,19 @@ var (
 // Modes are the relay's three modes, each an in-process configuration.
 var Modes = []string{relay.ModeHost, relay.ModeVM, relay.ModeContainer}
 
-// Relay is an attachment of the harness's relay in mode.
+// NoSegment is the name of the in-process configuration of a host-mode
+// relay started without a segment (HostWithoutSegment).
+const NoSegment = "host-without-segment"
+
+// Relay is an attachment of the harness's relay in mode. In host mode the
+// relay is started with Segment, which the attachment states.
 func Relay(mode string) (attach.Attachment, error) {
 	a := &relayAttachment{mode: mode, claim: memnet.New(), up: memnet.New(), build: memnet.New()}
 	switch mode {
 	case relay.ModeHost:
 		a.d = a.declared("frames")
 		a.d.BuildLink = &BuildLink
+		a.d.Segment = &Segment
 	case relay.ModeVM:
 		a.d = a.declared("ip")
 		a.d.BuildLink = &BuildLink
@@ -103,6 +115,17 @@ func Relay(mode string) (attach.Attachment, error) {
 		return nil, fmt.Errorf("inprocess: mode %q is none of %v", mode, Modes)
 	}
 	return a, nil
+}
+
+// HostWithoutSegment is an attachment of the harness's relay in host mode
+// started without a segment, as a binary of relay-release-forms is, which
+// states none: it refuses a claim without a build_link (relay-claim
+// CLAIM-39).
+func HostWithoutSegment() attach.Attachment {
+	a := &relayAttachment{mode: relay.ModeHost, claim: memnet.New(), up: memnet.New(), build: memnet.New()}
+	a.d = a.declared("frames")
+	a.d.BuildLink = &BuildLink
+	return a
 }
 
 type relayAttachment struct {
@@ -155,6 +178,11 @@ func (a *relayAttachment) Start(ctx context.Context, p attach.Params) (attach.In
 	case relay.ModeHost:
 		in.harness, in.relayEnd = memnet.Frames()
 		gc.Frames = in.relayEnd
+		if s := a.d.Segment; s != nil {
+			gc.Segment = &relay.BuildLink{
+				Prefix: netip.MustParsePrefix(s.Prefix), Relay: netip.MustParseAddr(s.Relay), Guest: netip.MustParseAddr(s.Guest),
+			}
+		}
 	case relay.ModeVM:
 		gc.Net = a.build.Host(VMInterface.Addr())
 		gc.Interface = []netip.Prefix{VMInterface}
@@ -230,10 +258,11 @@ type Configuration struct {
 }
 
 // Configurations are the in-process configurations of role, in a fixed
-// order: for "relay" the three modes, for "collector" the eight forms, and
-// for "release" the conforming fixture release. A
-// module's go test runs its suite against each, so that each case runs at
-// least once where it applies.
+// order: for "relay" the three modes, host mode started with Segment,
+// then host mode without a segment (NoSegment); for "collector" the eight
+// forms; and for "release" the conforming fixture release. A module's go
+// test runs its suite against each, so that each case runs at least once
+// where it applies.
 func Configurations(role string) []Configuration {
 	var out []Configuration
 	switch role {
@@ -241,6 +270,7 @@ func Configurations(role string) []Configuration {
 		for _, m := range Modes {
 			out = append(out, Configuration{Name: m, New: func() (attach.Attachment, error) { return Relay(m) }})
 		}
+		out = append(out, Configuration{Name: NoSegment, New: func() (attach.Attachment, error) { return HostWithoutSegment(), nil }})
 	case "collector":
 		forms := Forms()
 		names := make([]string, 0, len(forms))

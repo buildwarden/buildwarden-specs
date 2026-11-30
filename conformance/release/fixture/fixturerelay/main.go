@@ -6,8 +6,10 @@
 // WARDEN_CLAIM_TOKEN; it refuses, on its standard error and with exit
 // status 2, a value that is missing, empty or malformed and an argument its
 // mode does not take (FORM-29), and then serves its claim endpoint until it
-// is interrupted (FORM-30), logging to its standard error (FORM-31). It has
-// no build side: a claim that the stand-in accepts fails its start.
+// is interrupted (FORM-30), logging to its standard error (FORM-31). In host
+// mode its build side is the stand-in's on the frame socket --fd names,
+// started with no segment, as FORM-28 has it: a claim without a build_link
+// is refused (relay-claim CLAIM-39). It has no upstream.
 //
 // A fixture of a faulty release is this command built with the fault set
 // (go build -ldflags "-X main.fault=<fault>"):
@@ -22,6 +24,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -49,6 +52,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	var build relay.Build
 	if v.mode == "host" {
 		f := os.NewFile(uintptr(v.fd), "frames")
 		if f == nil {
@@ -57,6 +61,19 @@ func run() error {
 		if _, err := f.Stat(); err != nil && fault == "" {
 			return fmt.Errorf("--fd=%d: not an open file descriptor: %v", v.fd, err)
 		}
+		// A faulty fixture that defaulted --fd may have no socket there,
+		// and then starts with no build side.
+		frames, err := net.FileConn(f)
+		switch {
+		case err == nil:
+			g, err := relay.NewGuest(relay.GuestConfig{Mode: relay.ModeHost, Frames: frames})
+			if err != nil {
+				return err
+			}
+			build = g
+		case fault == "":
+			return fmt.Errorf("--fd=%d: not a frame socket: %v", v.fd, err)
+		}
 	}
 	ap, err := netip.ParseAddrPort(v.claim)
 	if err != nil {
@@ -64,7 +81,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	r, err := relay.Start(ctx, relay.Config{Net: attach.Host(ap.Addr()), Address: v.claim, Token: v.token, Log: os.Stderr})
+	r, err := relay.Start(ctx, relay.Config{Net: attach.Host(ap.Addr()), Address: v.claim, Token: v.token, Build: build, Log: os.Stderr})
 	if err != nil {
 		return err
 	}

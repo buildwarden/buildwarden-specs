@@ -26,6 +26,20 @@ line of `go.work` to it.
   binary `release/fixture/fixturerelay`, the harness's relay stand-in on the
   launch interface; `inprocess` runs a suite's release cases against the
   conforming one.
+- A host-mode relay target states the segment its relay was started with,
+  if any, in the table `[relay.segment]` (`prefix`, `relay`, `guest`, as
+  `build_link`), which a relay builds its link on for a claim without a
+  `build_link` (`relay-claim` CLAIM-39), and which only a host-mode target
+  has. A target that states none was started without one.
+- The relay stand-in has no default segment: `relay.DefaultSegment` is
+  removed, and a host-mode relay whose `GuestConfig.Segment` is nil was
+  started without one, so it refuses a claim without a `build_link` with
+  `400` and `claim refused: `, and stays claimable. `inprocess`'s host-mode
+  relay is started with, and states, `inprocess.Segment`, and the relay
+  role gains the configuration `host-without-segment`
+  (`inprocess.HostWithoutSegment`), started with none. The fixture
+  releases' binary has the stand-in's build side in host mode, started with
+  no segment (`relay-release-forms` FORM-28).
 
 ## v0.2.1
 

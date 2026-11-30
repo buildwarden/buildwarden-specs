@@ -37,6 +37,8 @@
 //	address_by_launcher = true                       or the table build_link, not both
 //	[relay.build_link]                               sent as the claim's build_link
 //	prefix = "192.0.2.0/30"; relay = "192.0.2.1"; guest = "192.0.2.2"
+//	[relay.segment]                                  host mode, optional: the segment it was started with
+//	prefix = "10.100.0.0/30"; relay = "10.100.0.1"; guest = "10.100.0.2"
 //
 //	[collector]                                      role "collector"
 //	attachment = "claims" | "listens"
@@ -64,9 +66,9 @@
 // A relay target whose launcher is exec or oci is started in the Linux
 // sandbox (package sandbox), which chooses its claim endpoint: its command
 // line holds {claim}, outside an optional group or in a variable of its env;
-// its build_link is outside the ranges the sandbox uses; and an oci relay's
-// link is "ip". The sandbox gives an exec relay a frames link as its file
-// descriptor 3.
+// its build_link and its segment are outside the ranges the sandbox uses;
+// and an oci relay's link is "ip". The sandbox gives an exec relay a frames
+// link as its file descriptor 3.
 package target
 
 import (
@@ -178,6 +180,11 @@ type Relay struct {
 	// AddressByLauncher says that the relay's address is assigned by its
 	// launcher, and the harness sends no build_link.
 	AddressByLauncher bool `toml:"address_by_launcher"`
+	// Segment is the segment a host-mode relay was started with, on which
+	// it builds its link for a claim without a build_link, such as the Go
+	// relay's -subnet. Absent, the relay was started without one, and
+	// refuses such a claim (relay-claim CLAIM-39).
+	Segment *BuildLink `toml:"segment"`
 }
 
 // BuildLink is a claim's build_link: the segment's network and the relay's
@@ -359,7 +366,15 @@ func (f File) checkRelay() error {
 	case r.BuildLink != nil && r.AddressByLauncher:
 		return errors.New("[relay] has both build_link and address_by_launcher; it is one or the other")
 	case r.BuildLink != nil:
-		if err := r.BuildLink.check(); err != nil {
+		if err := r.BuildLink.check("relay.build_link"); err != nil {
+			return err
+		}
+	}
+	if r.Segment != nil {
+		if r.Mode != "host" {
+			return fmt.Errorf("relay.segment is a host-mode relay's, and this relay's mode is %q", r.Mode)
+		}
+		if err := r.Segment.check("relay.segment"); err != nil {
 			return err
 		}
 	}
@@ -515,18 +530,20 @@ func checkOCI(o *OCI) error {
 	return nil
 }
 
-func (b *BuildLink) check() error {
+// check refuses a segment that is not a network with both addresses inside
+// it; key is the table it was given as, which the error names.
+func (b *BuildLink) check(key string) error {
 	p, err := netip.ParsePrefix(b.Prefix)
 	if err != nil {
-		return fmt.Errorf("relay.build_link.prefix %q is not a network in CIDR form", b.Prefix)
+		return fmt.Errorf("%s.prefix %q is not a network in CIDR form", key, b.Prefix)
 	}
 	for _, a := range []struct{ key, v string }{{"relay", b.Relay}, {"guest", b.Guest}} {
-		ip, err := addr("relay.build_link."+a.key, a.v)
+		ip, err := addr(key+"."+a.key, a.v)
 		if err != nil {
 			return err
 		}
 		if !p.Contains(ip) {
-			return fmt.Errorf("relay.build_link.%s %s is not inside prefix %s", a.key, a.v, b.Prefix)
+			return fmt.Errorf("%s.%s %s is not inside prefix %s", key, a.key, a.v, b.Prefix)
 		}
 	}
 	return nil

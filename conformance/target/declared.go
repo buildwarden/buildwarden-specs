@@ -14,11 +14,13 @@ type Declared struct {
 	// behind the attachment.
 	Launcher string
 
-	// Mode, Link, BuildLink and AddressByLauncher are a relay's: see Relay.
+	// Mode, Link, BuildLink, AddressByLauncher and Segment are a relay's:
+	// see Relay.
 	Mode              string
 	Link              string
 	BuildLink         *BuildLink
 	AddressByLauncher bool
+	Segment           *BuildLink
 	// Address is the relay's own address on its build link where its
 	// launcher assigns it (AddressByLauncher), and empty where the harness
 	// cannot know it before a lease. A case on an "ip" link connects to it,
@@ -87,7 +89,7 @@ func (f File) Declared() Declared {
 		names = append(names, placeholderNames(v)...)
 	}
 	if r := f.Relay; r != nil {
-		d.Mode, d.Link, d.BuildLink, d.AddressByLauncher = r.Mode, r.Link, r.BuildLink, r.AddressByLauncher
+		d.Mode, d.Link, d.BuildLink, d.AddressByLauncher, d.Segment = r.Mode, r.Link, r.BuildLink, r.AddressByLauncher, r.Segment
 		if f.Launcher == "external" {
 			d.Address = f.External.Address
 			d.ClaimToken = f.External.Token != ""

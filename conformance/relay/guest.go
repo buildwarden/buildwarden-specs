@@ -58,14 +58,6 @@ const (
 	UpstreamTimeout = 60 * time.Second
 )
 
-// DefaultSegment is a host-mode relay's segment for a claim that carries no
-// build_link (CLAIM-39): the Go relay's default -subnet.
-var DefaultSegment = BuildLink{
-	Prefix: netip.MustParsePrefix("10.100.0.0/30"),
-	Relay:  netip.MustParseAddr("10.100.0.1"),
-	Guest:  netip.MustParseAddr("10.100.0.2"),
-}
-
 // RelayMAC is the relay's Ethernet address on a frame link.
 var RelayMAC = net.HardwareAddr{0x02, 0x42, 0x57, 0x52, 0x00, 0x01}
 
@@ -79,8 +71,9 @@ type GuestConfig struct {
 	// it once it has been claimed and closes it when it ends; until then
 	// its owner closes it.
 	Frames net.Conn
-	// Segment is a host-mode relay's segment for a claim without a
-	// build_link; nil is DefaultSegment.
+	// Segment is the segment a host-mode relay was started with, on which
+	// it builds its link for a claim without a build_link; nil is a relay
+	// started without one, which refuses such a claim (CLAIM-39).
 	Segment *BuildLink
 	// Net is the build link of a vm-mode or container-mode relay: where it
 	// binds its ports, at its own address.
@@ -134,10 +127,6 @@ func NewGuest(cfg GuestConfig) (*Guest, error) {
 	default:
 		return nil, fmt.Errorf("relay: mode %q is none of %s, %s and %s", cfg.Mode, ModeHost, ModeVM, ModeContainer)
 	}
-	if cfg.Segment == nil {
-		seg := DefaultSegment
-		cfg.Segment = &seg
-	}
 	return &Guest{cfg: cfg, conns: map[net.Conn]bool{}}, nil
 }
 
@@ -168,6 +157,9 @@ func (g *Guest) Configure(_ context.Context, c *Claim) error {
 		link := c.BuildLink
 		if link == nil {
 			link = g.cfg.Segment
+		}
+		if link == nil {
+			return Refused("build_link: the claim has none and the relay was started without a segment")
 		}
 		g.link, g.guest = netip.PrefixFrom(link.Relay, link.Prefix.Bits()), link.Guest
 	case ModeVM:

@@ -97,6 +97,17 @@ func TestParse(t *testing.T) {
 			},
 		},
 		{
+			name: "a host-mode relay started with a segment",
+			text: relayHost + `segment = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+`,
+			want: Declared{
+				Role: "relay", Launcher: "exec", Mode: "host", Link: "frames",
+				BuildLink:      &BuildLink{Prefix: "192.0.2.0/30", Relay: "192.0.2.1", Guest: "192.0.2.2"},
+				Segment:        &BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"},
+				ResolverConfig: true, ClaimToken: true, NoClaimToken: true, FreshInstances: true,
+			},
+		},
+		{
 			name: "an external relay",
 			text: relayExternal,
 			want: Declared{
@@ -234,6 +245,11 @@ func TestParseErrors(t *testing.T) {
 		{name: "a build_link prefix that is not one", text: strings.Replace(relayHost, `"192.0.2.0/30"`, `"192.0.2.0"`, 1), wantErr: `relay.build_link.prefix "192.0.2.0" is not a network in CIDR form`},
 		{name: "a build_link address that is not one", text: strings.Replace(relayHost, `guest = "192.0.2.2"`, `guest = "guest"`, 1), wantErr: `relay.build_link.guest "guest" is not an IP address`},
 		{name: "a build_link address outside the prefix", text: strings.Replace(relayHost, `relay = "192.0.2.1"`, `relay = "192.0.2.9"`, 1), wantErr: "relay.build_link.relay 192.0.2.9 is not inside prefix 192.0.2.0/30"},
+		{name: "a segment prefix that is not one", text: relayHost + "segment = { prefix = \"10.100.0.0\", relay = \"10.100.0.1\", guest = \"10.100.0.2\" }\n", wantErr: `relay.segment.prefix "10.100.0.0" is not a network in CIDR form`},
+		{name: "a segment address that is not one", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"relay\", guest = \"10.100.0.2\" }\n", wantErr: `relay.segment.relay "relay" is not an IP address`},
+		{name: "a segment address outside the prefix", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\", guest = \"10.100.0.9\" }\n", wantErr: "relay.segment.guest 10.100.0.9 is not inside prefix 10.100.0.0/30"},
+		{name: "a segment without a guest", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\" }\n", wantErr: "relay.segment.guest is missing"},
+		{name: "a segment in vm mode", text: relayExternal + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\", guest = \"10.100.0.2\" }\n", wantErr: `relay.segment is a host-mode relay's, and this relay's mode is "vm"`},
 		{name: "no argv", text: strings.Replace(relayHost, `argv = ["relay", "-mode", "host", "-claim-addr", "{claim}"]`, "", 1), wantErr: "exec.argv is missing"},
 		{name: "a program that is a placeholder", text: strings.Replace(relayHost, `["relay",`, `["{claim}",`, 1), wantErr: "exec.argv: its first element is the program, a plain string"},
 		{name: "a program that is a group", text: strings.Replace(relayHost, `["relay",`, `[["relay", "{token}"],`, 1), wantErr: "exec.argv: its first element is the program, a plain string"},
