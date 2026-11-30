@@ -29,3 +29,4 @@ FORM-38 A requirement of the environment, which the suite does not build.
 FORM-39 A requirement of the launcher, which the suite does not run.
 FORM-40 A requirement of the launcher's order of steps, which the suite does not run.
 FORM-41 A requirement of the launcher, which the suite does not run.
+FORM-43 A requirement of the launcher, which the suite does not run: whether a launcher claims a host-mode binary with a build_link is seen only in the launcher; the binary's refusal of a claim without one is relay-claim's CLAIM-39, checked by that suite against the binary as a host-mode target that states no segment.
