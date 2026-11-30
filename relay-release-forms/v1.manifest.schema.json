@@ -95,7 +95,7 @@
       }
     },
     "shape": {
-      "description": "A shape the release carries: its name <name>/v<N>, the platform of the environment it is for, its files by role, and its image reference where it is published as an image. Any other member is the shape's own document's (FORM-14, FORM-15).",
+      "description": "A shape the release carries: its name <name>/v<N>, the platform of the environment it is for, its files by role, and its image reference where it is published as an image. Without os and arch, the entry is for the platform the shape's own document states, and for no other (FORM-14). Any other member is the shape's own document's (FORM-14, FORM-15).",
       "type": "object",
       "required": ["shape"],
       "properties": {
