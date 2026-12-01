@@ -45,6 +45,10 @@ var Models = []Model{
 	// The build environment and its address lease (packages buildenv and
 	// dhcp).
 	{Directory: "relay-guest-api", Version: "v0.1.0"},
+	// A relay's release, its manifest and its binary's launch interface
+	// (package release, and the fixture releases of package
+	// release/fixture).
+	{Directory: "relay-release-forms", Version: "v0.1.0"},
 }
 
 // ModelList is Models as a report names them: each a directory, a space and

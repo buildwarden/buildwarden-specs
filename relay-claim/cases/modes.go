@@ -333,20 +333,62 @@ var hostLink = runner.Case{
 	},
 }
 
-// hostNoLink claims a fresh host-mode relay without a build_link: it builds
-// its link on its own segment, on which the build takes a lease and reaches
-// it.
+// withSegment applies to a host-mode relay that states the segment it was
+// started with, and withoutSegment to one that states none.
+func withSegment(d target.Declared) string {
+	if d.Segment == nil {
+		return "the target states no segment: the relay was started without one"
+	}
+	return ""
+}
+
+func withoutSegment(d target.Declared) string {
+	if d.Segment != nil {
+		return "the target states the segment " + d.Segment.Prefix + " the relay was started with"
+	}
+	return ""
+}
+
+// hostNoLink claims a fresh host-mode relay that states its segment
+// without a build_link: it builds its link on that segment, on which the
+// build reaches it and, on a frame link, takes its lease.
 var hostNoLink = runner.Case{
-	Name:    "a host-mode relay claimed without a build_link builds its link on its own segment",
+	Name:    "a host-mode relay started with a segment and claimed without a build_link builds its link on that segment",
 	Cites:   []string{"CLAIM-39"},
 	Role:    "relay",
 	Ends:    true,
-	Applies: inMode(relay.ModeHost),
+	Applies: both(inMode(relay.ModeHost), withSegment),
 	Run: func(t *runner.T) {
 		r := startRelay(t, attach.Params{})
 		r.tunnel(collector.New(collector.Form{}, nil))
 		accepted(t, "a claim without build_link", r.send(r.base().with(claim{"build_link": remove})))
-		r.build(nil)
+		seg := map[string]string{"prefix": r.d.Segment.Prefix, "relay": r.d.Segment.Relay, "guest": r.d.Segment.Guest}
+		env := r.build(seg)
+		if r.d.Link == buildenv.Frames {
+			l, _ := env.Lease()
+			checkLease(t, l, seg)
+		}
+	},
+}
+
+// hostNoSegment claims a fresh host-mode relay that states no segment
+// without a build_link, which it refuses, and then with the declared one,
+// which it accepts.
+var hostNoSegment = runner.Case{
+	Name:    "a host-mode relay started without a segment refuses a claim without a build_link",
+	Cites:   []string{"CLAIM-39", "CLAIM-48"},
+	Role:    "relay",
+	Ends:    true,
+	Applies: both(inMode(relay.ModeHost), withoutSegment, withLink),
+	Run: func(t *runner.T) {
+		r := startRelay(t, attach.Params{})
+		r.tunnel(collector.New(collector.Form{}, nil))
+		// A relay that accepted the first claim is spent, and the second
+		// would only wait on it.
+		if !refusal(t, "a claim without build_link", r.send(r.base().with(claim{"build_link": remove})), http.StatusBadRequest, "claim refused: ", false) {
+			return
+		}
+		accepted(t, "a claim with the build_link after the refusal", r.send(r.base()))
 	},
 }
 

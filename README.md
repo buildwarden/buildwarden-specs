@@ -26,8 +26,9 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 | 3, the relay's guest API | [`relay-guest-api`](relay-guest-api/v1.md) | `GUEST` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/relay-guest-api/v0.1.0) |
 | 5, the executor's `initialize` | [`executor-initialize`](executor-initialize/v1.md) | `INIT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/executor-initialize/v0.1.0) |
 | 6, the bootstrap config | [`bootstrap-config`](bootstrap-config/v1.md) | `BOOTCFG` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/bootstrap-config/v0.1.0) |
+| 8, the relay's release forms | [`relay-release-forms`](relay-release-forms/v1.md) | `FORM` | Not yet released |
 
-`conformance/` is not a specification: it is the harness the six suites share,
+`conformance/` is not a specification: it is the harness the seven suites share,
 a Go module released under its own tags `conformance/vX.Y.Z`, with no
 requirements and no binaries of its own.
 
@@ -44,6 +45,10 @@ name `driver-contract/` is reserved for the driver contract (seam 9).
 | The Go relay, `cmd/relay` | [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden) | `relay-claim` (relay), `collector-outputs` and `collector-inputs` (relay), `relay-guest-api`, `bootstrap-config` (carrier) |
 | The disk collector, `cmd/collector` | [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden) | `collector-outputs` and `collector-inputs` (collector), `bootstrap-config` (producer), `relay-claim` (claimant) |
 | The executor, `cmd/warden-io` | [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden) | `executor-initialize`, `bootstrap-config` (reader) |
+
+No implementation of `relay-release-forms` is known yet: the Go relay's
+releases predate it, and its document lists how they differ (Known
+divergences).
 
 ## Conventions
 
@@ -74,7 +79,7 @@ These hold in every specification directory.
   exports its cases as `Cases`. Each case is a `runner.Case` of the harness and
   names, in its `Cites` field, the requirements it checks, which are its own
   specification's only. It also names the role of the component it runs
-  against (`Role`, `relay` or `collector`); whether it ends the instance it
+  against (`Role`, `relay`, `collector` or `release`); whether it ends the instance it
   runs against (`Ends`), so that it is given a fresh one while the cases that
   leave theirs usable share one; and, in `Applies`, what it needs the target
   to declare, which is the only way a case is not applicable. A case reaches
@@ -107,8 +112,14 @@ These hold in every specification directory.
   test: its `role` (`relay` or `collector`), the host operating systems it
   runs on (`os`), its `launcher` (`exec`, a program; `oci`, an image;
   `external`, already running) with that launcher's table, and the attachment
-  points of its role in `[relay]` or `[collector]`. It names no specification
-  and no version. A key the format does not name is an error. Command lines
+  points of its role in `[relay]` or `[collector]`. A relay's release, the
+  role `release`, is files and not a running component: its file has no
+  `os`, no launcher and no launcher's table, only `[release]`, whose `source`
+  is the release's base location or its manifest, an `https` URL or a path;
+  the harness starts the release's binary for its own host itself, in the
+  Linux sandbox, on the binary's launch interface. It names no
+  specification and no version, and a release's file names no producer and
+  no digest. A key the format does not name is an error. Command lines
   hold placeholders, `{claim}`, `{token}` and, for a collector, `{out}`,
   `{context}`, `{script}` and `{capture}`, and an element of a command line
   that is itself an array is an optional group, given only when the start
@@ -159,16 +170,22 @@ These hold in every specification directory.
   the relay's upstream world, its resolvers, origins and their CA; `ledger`
   verifies a ledger the relay wrote, and `ledgerwriter` writes the harness
   relay's own, each written separately from buildwarden/buildwarden's
-  `specs/build-ledger/v1.md` at the commit its package comment names. Their
-  package comments say how each reads what its documents leave open.
+  `specs/build-ledger/v1.md` at the commit its package comment names; and
+  `release` reads a relay's release (`relay-release-forms`) from its source,
+  holding no digest of anyone's release. Their package comments say how
+  each reads what its documents leave open.
 - **The in-process attachment.** `conformance/inprocess` gives the runner the
   harness's own relay, in each of its three modes, and its own collector, in
   each of its forms, from memory, on in-memory networks (`memnet`): what a
   launcher gives a real component from the kernel. A module's `go test` runs
   its suite against each of these configurations, so that a suite and the
   model written beside it cannot disagree unnoticed, with no root, namespace
-  or container runtime. It is not a launcher: no target file and no command
-  can name it.
+  or container runtime. For a release it gives the harness's fixture release
+  (`conformance/release/fixture`), whose binary, the harness's relay
+  stand-in on the launch interface, it builds with the `go` command and
+  starts as a process of the host on loopback; each faulty fixture is held,
+  by its suite's tests, to failing the case that looks for its fault. It is
+  not a launcher: no target file and no command can name it.
 - **Versions.** Each directory's `CHANGELOG.md` starts with the version its
   next release will be, `## vX.Y.Z`, newest first; a pull request that changes
   a directory adds that version, and names it in the directory's row of the

@@ -388,7 +388,8 @@ func runCollector(t *testing.T, f Form) {
 	harness, relayEnd := memnet.Frames()
 	defer harness.Close()
 	defer relayEnd.Close()
-	guest, err := relay.NewGuest(relay.GuestConfig{Mode: relay.ModeHost, Frames: relayEnd})
+	seg := &relay.BuildLink{Prefix: netip.MustParsePrefix(Segment.Prefix), Relay: netip.MustParseAddr(Segment.Relay), Guest: netip.MustParseAddr(Segment.Guest)}
+	guest, err := relay.NewGuest(relay.GuestConfig{Mode: relay.ModeHost, Frames: relayEnd, Segment: seg})
 	if err != nil {
 		t.Fatal(err)
 	}

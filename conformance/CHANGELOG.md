@@ -1,9 +1,45 @@
 # Changelog
 
-The harness the six specifications' suites share, released as the tags
+The harness the seven specifications' suites share, released as the tags
 `conformance/vX.Y.Z`. The newest version comes first. A change to this
 directory adds the version it will be released as, and raises the `replace`
 line of `go.work` to it.
+
+## v0.3.0
+
+- A relay's release is a role of the target format: `role = "release"`,
+  with the table `[release]` whose `source` is the release's base location
+  or its manifest, an `https` URL or a path, and no `os`, launcher or
+  launcher's table. The target names no producer and no digest.
+- `release` is the harness's model of a release (`relay-release-forms`): it
+  reads a source's manifest and files, decodes the manifest strictly, and
+  reads the platform an executable's header states and whether a Linux
+  binary is statically linked. It holds no digest of anyone's release.
+- `attach.Release` is the attachment of a release, which `runner.T.Release`
+  gives a case: its source's files, and starts of its binary for this host
+  in host mode on the launch interface, in the Linux sandbox as an exec
+  relay is started, or, to be refused, without one of its values. The
+  command re-runs itself in a user namespace for a release as for an exec
+  relay.
+- `release/fixture` writes the in-process fixture releases, one that
+  conforms and one for each fault the suite's cases look for, around the
+  binary `release/fixture/fixturerelay`, the harness's relay stand-in on the
+  launch interface; `inprocess` runs a suite's release cases against the
+  conforming one.
+- A host-mode relay target states the segment its relay was started with,
+  if any, in the table `[relay.segment]` (`prefix`, `relay`, `guest`, as
+  `build_link`), which a relay builds its link on for a claim without a
+  `build_link` (`relay-claim` CLAIM-39), and which only a host-mode target
+  has. A target that states none was started without one.
+- The relay stand-in has no default segment: `relay.DefaultSegment` is
+  removed, and a host-mode relay whose `GuestConfig.Segment` is nil was
+  started without one, so it refuses a claim without a `build_link` with
+  `400` and `claim refused: `, and stays claimable. `inprocess`'s host-mode
+  relay is started with, and states, `inprocess.Segment`, and the relay
+  role gains the configuration `host-without-segment`
+  (`inprocess.HostWithoutSegment`), started with none. The fixture
+  releases' binary has the stand-in's build side in host mode, started with
+  no segment (`relay-release-forms` FORM-28).
 
 ## v0.2.1
 

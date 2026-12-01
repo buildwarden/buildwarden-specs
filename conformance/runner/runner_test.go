@@ -276,7 +276,7 @@ func TestCheck(t *testing.T) {
 	for _, want := range []string{
 		"case 1 has no name",
 		`two cases are named "a"`,
-		`case "a": role "driver" is not one this harness knows ([relay collector])`,
+		`case "a": role "driver" is not one this harness knows ([relay collector release])`,
 		`case "b" has nothing to run`,
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {

@@ -83,6 +83,11 @@ type Link struct {
 // launcher assigns the relay's address. A build link that meets the upstream
 // addresses is an error.
 func BuildLink(r *target.Relay) (Link, error) {
+	if r.Segment != nil {
+		if err := checkRange("relay.segment", r.Segment); err != nil {
+			return Link{}, err
+		}
+	}
 	switch r.Link {
 	case "frames":
 		if r.AddressByLauncher {
@@ -110,14 +115,20 @@ func checkBuildLink(b *target.BuildLink) error {
 	if b == nil {
 		return errors.New("[relay] has no build_link")
 	}
+	return checkRange("relay.build_link", b)
+}
+
+// checkRange refuses a segment, given as key, that overlaps the ranges the
+// sandbox uses.
+func checkRange(key string, b *target.BuildLink) error {
 	p, err := netip.ParsePrefix(b.Prefix)
 	if err != nil {
-		return fmt.Errorf("relay.build_link.prefix: %w", err)
+		return fmt.Errorf("%s.prefix: %w", key, err)
 	}
 	used := append(append([]netip.Prefix{}, HarnessRanges...), LinkRange, PreClaim.Masked())
 	for _, r := range used {
 		if p.Overlaps(r) {
-			return fmt.Errorf("relay.build_link %s overlaps %s, which the sandbox uses; choose a build link outside %v", p, r, used)
+			return fmt.Errorf("%s %s overlaps %s, which the sandbox uses; choose one outside %v", key, p, r, used)
 		}
 	}
 	return nil

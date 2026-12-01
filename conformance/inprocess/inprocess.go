@@ -3,8 +3,9 @@
 // suite runs, under plain go test, against the harness's own model of the
 // role it tests (the relay cases against package relay's relay in each of
 // its three modes, the collector cases against package collector's collector
-// in each form). It is not a launcher: the target-file format has no name for
-// it, and no command can select it.
+// in each form, and the release cases against the harness's fixture release,
+// package fixture's). It is not a launcher: the target-file format has no
+// name for it, and no command can select it.
 //
 // It gives the model, from memory, each thing a launcher gives a real relay
 // from the kernel: a fresh instance for each start; a claim endpoint; the
@@ -32,15 +33,19 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"sort"
 	"sync"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
+	"github.com/buildwarden/buildwarden-specs/conformance/launch"
 	"github.com/buildwarden/buildwarden-specs/conformance/memnet"
 	"github.com/buildwarden/buildwarden-specs/conformance/relay"
+	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
@@ -60,6 +65,12 @@ var (
 	// BuildLink is what a host-mode and a vm-mode attachment declare the
 	// harness sends as a claim's build_link.
 	BuildLink = target.BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"}
+	// Segment is the segment a host-mode relay of Relay is started with,
+	// and which its attachment states, for a claim without a build_link
+	// (relay-claim CLAIM-39). It is neither BuildLink nor the Go relay's
+	// default -subnet, and its addresses are in an order no default has,
+	// so that a case sees which segment the relay built its link on.
+	Segment = target.BuildLink{Prefix: "10.102.0.0/30", Relay: "10.102.0.2", Guest: "10.102.0.1"}
 	// VMInterface is the address on a vm-mode relay's build interface
 	// before a claim gives it one (CLAIM-38), and VMOtherAddresses and
 	// VMOtherRoutes those of its other interface, the upstream's, which a
@@ -80,13 +91,19 @@ var (
 // Modes are the relay's three modes, each an in-process configuration.
 var Modes = []string{relay.ModeHost, relay.ModeVM, relay.ModeContainer}
 
-// Relay is an attachment of the harness's relay in mode.
+// NoSegment is the name of the in-process configuration of a host-mode
+// relay started without a segment (HostWithoutSegment).
+const NoSegment = "host-without-segment"
+
+// Relay is an attachment of the harness's relay in mode. In host mode the
+// relay is started with Segment, which the attachment states.
 func Relay(mode string) (attach.Attachment, error) {
 	a := &relayAttachment{mode: mode, claim: memnet.New(), up: memnet.New(), build: memnet.New()}
 	switch mode {
 	case relay.ModeHost:
 		a.d = a.declared("frames")
 		a.d.BuildLink = &BuildLink
+		a.d.Segment = &Segment
 	case relay.ModeVM:
 		a.d = a.declared("ip")
 		a.d.BuildLink = &BuildLink
@@ -98,6 +115,17 @@ func Relay(mode string) (attach.Attachment, error) {
 		return nil, fmt.Errorf("inprocess: mode %q is none of %v", mode, Modes)
 	}
 	return a, nil
+}
+
+// HostWithoutSegment is an attachment of the harness's relay in host mode
+// started without a segment, as a binary of relay-release-forms is, which
+// states none: it refuses a claim without a build_link (relay-claim
+// CLAIM-39).
+func HostWithoutSegment() attach.Attachment {
+	a := &relayAttachment{mode: relay.ModeHost, claim: memnet.New(), up: memnet.New(), build: memnet.New()}
+	a.d = a.declared("frames")
+	a.d.BuildLink = &BuildLink
+	return a
 }
 
 type relayAttachment struct {
@@ -150,6 +178,11 @@ func (a *relayAttachment) Start(ctx context.Context, p attach.Params) (attach.In
 	case relay.ModeHost:
 		in.harness, in.relayEnd = memnet.Frames()
 		gc.Frames = in.relayEnd
+		if s := a.d.Segment; s != nil {
+			gc.Segment = &relay.BuildLink{
+				Prefix: netip.MustParsePrefix(s.Prefix), Relay: netip.MustParseAddr(s.Relay), Guest: netip.MustParseAddr(s.Guest),
+			}
+		}
 	case relay.ModeVM:
 		gc.Net = a.build.Host(VMInterface.Addr())
 		gc.Interface = []netip.Prefix{VMInterface}
@@ -225,9 +258,11 @@ type Configuration struct {
 }
 
 // Configurations are the in-process configurations of role, in a fixed
-// order: for "relay" the three modes, and for "collector" the eight forms. A
-// module's go test runs its suite against each, so that each case runs at
-// least once where it applies.
+// order: for "relay" the three modes, host mode started with Segment,
+// then host mode without a segment (NoSegment); for "collector" the eight
+// forms; and for "release" the conforming fixture release. A module's go
+// test runs its suite against each, so that each case runs at least once
+// where it applies.
 func Configurations(role string) []Configuration {
 	var out []Configuration
 	switch role {
@@ -235,6 +270,7 @@ func Configurations(role string) []Configuration {
 		for _, m := range Modes {
 			out = append(out, Configuration{Name: m, New: func() (attach.Attachment, error) { return Relay(m) }})
 		}
+		out = append(out, Configuration{Name: NoSegment, New: func() (attach.Attachment, error) { return HostWithoutSegment(), nil }})
 	case "collector":
 		forms := Forms()
 		names := make([]string, 0, len(forms))
@@ -246,6 +282,43 @@ func Configurations(role string) []Configuration {
 			f := forms[n]
 			out = append(out, Configuration{Name: n, New: func() (attach.Attachment, error) { return Collector(f), nil }})
 		}
+	case "release":
+		out = append(out, Configuration{Name: "conforming", New: func() (attach.Attachment, error) { return Release(fixture.None) }})
 	}
 	return out
 }
+
+// Release is an attachment of the fixture release with fault f, written to
+// a directory of its own that closing the attachment removes. Its binary is
+// built for this host and started as a process of it, its claim endpoint
+// on loopback, where the command's launcher would start it in the Linux
+// sandbox.
+func Release(f fixture.Fault) (attach.Release, error) {
+	dir, err := os.MkdirTemp("", "bw-conformance-fixture-release-")
+	if err != nil {
+		return nil, err
+	}
+	if err := fixture.Write(context.Background(), dir, f); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("the fixture release %q: %w", f, err)
+	}
+	name := "fixture release"
+	if f != fixture.None {
+		name += " (" + string(f) + ")"
+	}
+	r, err := launch.NewRelease(name, dir, dir, false)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
+	return &ownedRelease{Release: r, dir: dir}, nil
+}
+
+// ownedRelease is a release attachment that removes its directory when it
+// is closed.
+type ownedRelease struct {
+	attach.Release
+	dir string
+}
+
+func (r *ownedRelease) Close() error { return errors.Join(r.Release.Close(), os.RemoveAll(r.dir)) }

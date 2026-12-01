@@ -7,9 +7,9 @@
 //
 // The format, key by key:
 //
-//	role     = "relay" | "collector"                 required
-//	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on
-//	launcher = "exec" | "oci" | "external"           required
+//	role     = "relay" | "collector" | "release"     required
+//	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on (not for a release)
+//	launcher = "exec" | "oci" | "external"           required (not for a release)
 //
 //	[exec]                                           launcher "exec": a program
 //	argv     = ["path", "--flag", "{placeholder}", ["--opt", "{script}"]]
@@ -37,6 +37,8 @@
 //	address_by_launcher = true                       or the table build_link, not both
 //	[relay.build_link]                               sent as the claim's build_link
 //	prefix = "192.0.2.0/30"; relay = "192.0.2.1"; guest = "192.0.2.2"
+//	[relay.segment]                                  host mode, optional: the segment it was started with
+//	prefix = "10.100.0.0/30"; relay = "10.100.0.1"; guest = "10.100.0.2"
 //
 //	[collector]                                      role "collector"
 //	attachment = "claims" | "listens"
@@ -47,15 +49,26 @@
 //	dir  = "{out}"                                   a directory in the disk layout, or
 //	argv = ["program", "{out}", "{dir}"]             a command that writes one into {dir}
 //
+//	[release]                                        role "release": a relay's release
+//	source = "https://..." | "path"                  its base location, or its manifest
+//
+// A release target is files, not a running component: it has no os, no
+// launcher and no launcher's table, and names no producer and no digest.
+// Its source is an https URL or a path, relative to the file's directory,
+// of the release's base location, the directory or URL that holds its
+// relay-release.json, or of the manifest itself (relay-release-forms). The
+// harness starts the release's binary for this host itself, in the Linux
+// sandbox, on the binary's launch interface.
+//
 // A key the format does not name is an error, so a misspelt key is never
 // silently left out.
 //
 // A relay target whose launcher is exec or oci is started in the Linux
 // sandbox (package sandbox), which chooses its claim endpoint: its command
 // line holds {claim}, outside an optional group or in a variable of its env;
-// its build_link is outside the ranges the sandbox uses; and an oci relay's
-// link is "ip". The sandbox gives an exec relay a frames link as its file
-// descriptor 3.
+// its build_link and its segment are outside the ranges the sandbox uses;
+// and an oci relay's link is "ip". The sandbox gives an exec relay a frames
+// link as its file descriptor 3.
 package target
 
 import (
@@ -76,7 +89,7 @@ import (
 // that names one this harness does not know is an error that lists the ones
 // it does.
 var (
-	Roles       = []string{"relay", "collector"}
+	Roles       = []string{"relay", "collector", "release"}
 	Launchers   = []string{"exec", "oci", "external"}
 	OSes        = []string{"linux", "darwin", "windows"}
 	Modes       = []string{"host", "vm", "container"}
@@ -100,6 +113,14 @@ type File struct {
 
 	Relay     *Relay     `toml:"relay"`
 	Collector *Collector `toml:"collector"`
+	Release   *Release   `toml:"release"`
+}
+
+// Release is what a release target names: where the release is.
+type Release struct {
+	// Source is an https URL or a path, relative to the target file's
+	// directory, of the release's base location or of its manifest.
+	Source string `toml:"source"`
 }
 
 // Exec is the exec launcher's table: the program that is the component, run
@@ -159,6 +180,11 @@ type Relay struct {
 	// AddressByLauncher says that the relay's address is assigned by its
 	// launcher, and the harness sends no build_link.
 	AddressByLauncher bool `toml:"address_by_launcher"`
+	// Segment is the segment a host-mode relay was started with, on which
+	// it builds its link for a claim without a build_link, such as the Go
+	// relay's -subnet. Absent, the relay was started without one, and
+	// refuses such a claim (relay-claim CLAIM-39).
+	Segment *BuildLink `toml:"segment"`
 }
 
 // BuildLink is a claim's build_link: the segment's network and the relay's
@@ -257,6 +283,12 @@ func (f File) check() error {
 	if err := oneOf("role", f.Role, Roles); err != nil {
 		return err
 	}
+	if f.Role == "release" {
+		return f.checkRelease()
+	}
+	if f.Release != nil {
+		return fmt.Errorf("the table [release] is for a release target, and this target's role is %s", f.Role)
+	}
 	if len(f.OS) == 0 {
 		return fmt.Errorf("os is missing; it lists the host operating systems the target runs on, of %s", strings.Join(OSes, ", "))
 	}
@@ -294,6 +326,29 @@ func (f File) check() error {
 	}
 }
 
+// checkRelease checks a release target: a source, and nothing of a
+// running component's.
+func (f File) checkRelease() error {
+	switch {
+	case len(f.OS) > 0:
+		return errors.New("a release target has no os: it is files, and the harness starts its binary for this host itself")
+	case f.Launcher != "" || f.Exec != nil || f.OCI != nil || f.External != nil:
+		return errors.New("a release target has no launcher and no launcher's table: the harness starts the release's binary on its launch interface itself")
+	case f.Relay != nil || f.Collector != nil:
+		return errors.New("the tables [relay] and [collector] are for a running component, and this target's role is release")
+	case f.Release == nil:
+		return errors.New("a release target needs the table [release], with source, the release's base location or its manifest")
+	}
+	src := f.Release.Source
+	switch {
+	case src == "":
+		return errors.New("release.source is missing: an https URL or a path of the release's base location or of its manifest")
+	case strings.Contains(src, "://") && !strings.HasPrefix(src, "https://"):
+		return fmt.Errorf("release.source %q is a URL that is not https; a source is an https URL or a path", src)
+	}
+	return nil
+}
+
 func (f File) checkRelay() error {
 	r := f.Relay
 	if r == nil {
@@ -311,7 +366,15 @@ func (f File) checkRelay() error {
 	case r.BuildLink != nil && r.AddressByLauncher:
 		return errors.New("[relay] has both build_link and address_by_launcher; it is one or the other")
 	case r.BuildLink != nil:
-		if err := r.BuildLink.check(); err != nil {
+		if err := r.BuildLink.check("relay.build_link"); err != nil {
+			return err
+		}
+	}
+	if r.Segment != nil {
+		if r.Mode != "host" {
+			return fmt.Errorf("relay.segment is a host-mode relay's, and this relay's mode is %q", r.Mode)
+		}
+		if err := r.Segment.check("relay.segment"); err != nil {
 			return err
 		}
 	}
@@ -467,18 +530,20 @@ func checkOCI(o *OCI) error {
 	return nil
 }
 
-func (b *BuildLink) check() error {
+// check refuses a segment that is not a network with both addresses inside
+// it; key is the table it was given as, which the error names.
+func (b *BuildLink) check(key string) error {
 	p, err := netip.ParsePrefix(b.Prefix)
 	if err != nil {
-		return fmt.Errorf("relay.build_link.prefix %q is not a network in CIDR form", b.Prefix)
+		return fmt.Errorf("%s.prefix %q is not a network in CIDR form", key, b.Prefix)
 	}
 	for _, a := range []struct{ key, v string }{{"relay", b.Relay}, {"guest", b.Guest}} {
-		ip, err := addr("relay.build_link."+a.key, a.v)
+		ip, err := addr(key+"."+a.key, a.v)
 		if err != nil {
 			return err
 		}
 		if !p.Contains(ip) {
-			return fmt.Errorf("relay.build_link.%s %s is not inside prefix %s", a.key, a.v, b.Prefix)
+			return fmt.Errorf("%s.%s %s is not inside prefix %s", key, a.key, a.v, b.Prefix)
 		}
 	}
 	return nil

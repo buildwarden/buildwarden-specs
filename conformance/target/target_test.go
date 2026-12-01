@@ -56,6 +56,12 @@ mode = "vm"
 link = "ip"
 build_link = { prefix = "192.0.2.0/30", relay = "192.0.2.1", guest = "192.0.2.2" }
 `
+	releaseDir = `
+role = "release"
+
+[release]
+source = "dist/relay"
+`
 )
 
 func TestParse(t *testing.T) {
@@ -88,6 +94,17 @@ func TestParse(t *testing.T) {
 				Role: "relay", Launcher: "exec", Mode: "host", Link: "frames",
 				BuildLink:      &BuildLink{Prefix: "192.0.2.0/30", Relay: "192.0.2.1", Guest: "192.0.2.2"},
 				ResolverConfig: true, ClaimToken: true, FreshInstances: true,
+			},
+		},
+		{
+			name: "a host-mode relay started with a segment",
+			text: relayHost + `segment = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+`,
+			want: Declared{
+				Role: "relay", Launcher: "exec", Mode: "host", Link: "frames",
+				BuildLink:      &BuildLink{Prefix: "192.0.2.0/30", Relay: "192.0.2.1", Guest: "192.0.2.2"},
+				Segment:        &BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"},
+				ResolverConfig: true, ClaimToken: true, NoClaimToken: true, FreshInstances: true,
 			},
 		},
 		{
@@ -138,6 +155,16 @@ address_by_launcher = true
 			},
 		},
 		{
+			name: "a release at a path",
+			text: releaseDir,
+			want: Declared{Role: "release", FreshInstances: true},
+		},
+		{
+			name: "a release at an https URL",
+			text: strings.Replace(releaseDir, `"dist/relay"`, `"https://releases.example/relay/v1/"`, 1),
+			want: Declared{Role: "release", FreshInstances: true},
+		},
+		{
 			name: "a collector that listens",
 			text: `role = "collector"
 os = ["linux"]
@@ -184,8 +211,16 @@ func TestParseErrors(t *testing.T) {
 		wantErr string
 	}{
 		{name: "not TOML", text: "role = relay\n", wantErr: "target file t.toml: toml:"},
-		{name: "no role", text: "", wantErr: "role is missing; it is one of relay, collector"},
-		{name: "unknown role", text: `role = "driver"`, wantErr: `role "driver" is not one this harness knows (relay, collector)`},
+		{name: "no role", text: "", wantErr: "role is missing; it is one of relay, collector, release"},
+		{name: "unknown role", text: `role = "driver"`, wantErr: `role "driver" is not one this harness knows (relay, collector, release)`},
+		{name: "a release without [release]", text: `role = "release"`, wantErr: "a release target needs the table [release]"},
+		{name: "a release without a source", text: "role = \"release\"\n[release]\n", wantErr: "release.source is missing"},
+		{name: "a release at an http URL", text: strings.Replace(releaseDir, `"dist/relay"`, `"http://releases.example/relay/"`, 1), wantErr: `release.source "http://releases.example/relay/" is a URL that is not https`},
+		{name: "a release with os", text: "os = [\"linux\"]\n" + releaseDir, wantErr: "a release target has no os"},
+		{name: "a release with a launcher", text: "launcher = \"exec\"\n" + releaseDir, wantErr: "a release target has no launcher"},
+		{name: "a release with [relay]", text: releaseDir + "[relay]\nmode = \"host\"\n", wantErr: "the tables [relay] and [collector] are for a running component"},
+		{name: "a release naming a digest", text: releaseDir + "sha256 = \"00\"\n", wantErr: `key "release.sha256" is not one the target-file format names`},
+		{name: "a relay with [release]", text: relayHost + "[release]\nsource = \"x\"\n", wantErr: "the table [release] is for a release target, and this target's role is relay"},
 		{name: "role of the wrong type", text: "role = 1\n", wantErr: "target file t.toml: toml:"},
 		{name: "a version", text: "version = \"v0.1.0\"\n" + collectorDisk, wantErr: `key "version": a target file names no specification and no version`},
 		{name: "a relay's version", text: strings.Replace(relayHost, "[relay]\n", "[relay]\nversion = \"v1\"\n", 1), wantErr: `key "relay.version": a target file names no specification and no version`},
@@ -210,6 +245,11 @@ func TestParseErrors(t *testing.T) {
 		{name: "a build_link prefix that is not one", text: strings.Replace(relayHost, `"192.0.2.0/30"`, `"192.0.2.0"`, 1), wantErr: `relay.build_link.prefix "192.0.2.0" is not a network in CIDR form`},
 		{name: "a build_link address that is not one", text: strings.Replace(relayHost, `guest = "192.0.2.2"`, `guest = "guest"`, 1), wantErr: `relay.build_link.guest "guest" is not an IP address`},
 		{name: "a build_link address outside the prefix", text: strings.Replace(relayHost, `relay = "192.0.2.1"`, `relay = "192.0.2.9"`, 1), wantErr: "relay.build_link.relay 192.0.2.9 is not inside prefix 192.0.2.0/30"},
+		{name: "a segment prefix that is not one", text: relayHost + "segment = { prefix = \"10.100.0.0\", relay = \"10.100.0.1\", guest = \"10.100.0.2\" }\n", wantErr: `relay.segment.prefix "10.100.0.0" is not a network in CIDR form`},
+		{name: "a segment address that is not one", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"relay\", guest = \"10.100.0.2\" }\n", wantErr: `relay.segment.relay "relay" is not an IP address`},
+		{name: "a segment address outside the prefix", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\", guest = \"10.100.0.9\" }\n", wantErr: "relay.segment.guest 10.100.0.9 is not inside prefix 10.100.0.0/30"},
+		{name: "a segment without a guest", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\" }\n", wantErr: "relay.segment.guest is missing"},
+		{name: "a segment in vm mode", text: relayExternal + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\", guest = \"10.100.0.2\" }\n", wantErr: `relay.segment is a host-mode relay's, and this relay's mode is "vm"`},
 		{name: "no argv", text: strings.Replace(relayHost, `argv = ["relay", "-mode", "host", "-claim-addr", "{claim}"]`, "", 1), wantErr: "exec.argv is missing"},
 		{name: "a program that is a placeholder", text: strings.Replace(relayHost, `["relay",`, `["{claim}",`, 1), wantErr: "exec.argv: its first element is the program, a plain string"},
 		{name: "a program that is a group", text: strings.Replace(relayHost, `["relay",`, `[["relay", "{token}"],`, 1), wantErr: "exec.argv: its first element is the program, a plain string"},
@@ -276,6 +316,9 @@ func TestRead(t *testing.T) {
 	}
 	if f.Path != path || !f.RunsOn("windows") || f.RunsOn("freebsd") {
 		t.Errorf("Read = %+v", f)
+	}
+	if r, err := Parse("r.toml", releaseDir); err != nil || !r.RunsOn("freebsd") {
+		t.Errorf("a release target runs on every host: %v", err)
 	}
 	if _, err := Read(filepath.Join(t.TempDir(), "absent.toml")); err == nil || !strings.Contains(err.Error(), "absent.toml") {
 		t.Fatalf("error %v for a missing file, want one naming it", err)

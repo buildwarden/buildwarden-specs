@@ -22,6 +22,7 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/collector"
 	"github.com/buildwarden/buildwarden-specs/conformance/netstack"
 	"github.com/buildwarden/buildwarden-specs/conformance/relay"
+	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/upstream"
 )
 
@@ -140,6 +141,32 @@ func (c *claimed) doHost(t *testing.T, url, host string) (int, http.Header, stri
 	return resp.StatusCode, resp.Header, string(b)
 }
 
+// TestHostWithoutSegment holds a host-mode relay started without a segment
+// to CLAIM-39: a claim without a build_link is refused, and the relay states
+// no segment.
+func TestHostWithoutSegment(t *testing.T) {
+	t.Parallel()
+	ctx := testCtx(t)
+	a := HostWithoutSegment()
+	defer a.Close()
+	if d := a.Declared(); d.Segment != nil || d.Mode != relay.ModeHost {
+		t.Fatalf("declared mode %q with segment %+v, want host with none", d.Mode, d.Segment)
+	}
+	in, err := a.Start(ctx, attach.Params{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Stop()
+	cl := claimant.Claimant{Net: network(t, a, attach.Claim), Endpoint: in.Claim()}
+	rep, err := cl.Claim(ctx, claimant.Config{CollectorURL: "http://192.0.2.10", UpstreamDNS: []string{"192.0.2.53"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Status != 400 || !strings.HasPrefix(string(rep.Body), "claim refused: build_link") {
+		t.Errorf("answered %d %q, want 400 claim refused: build_link ...", rep.Status, rep.Body)
+	}
+}
+
 func TestModeRefusals(t *testing.T) {
 	t.Parallel()
 	link := &claimant.BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"}
@@ -190,11 +217,12 @@ func TestModeRefusals(t *testing.T) {
 			t.Errorf("the heartbeat at %v: %d %q", VMInterface.Addr(), status, body)
 		}
 	})
-	t.Run("a host claim without a build_link takes the default segment", func(t *testing.T) {
+	t.Run("a host claim without a build_link takes the relay's segment", func(t *testing.T) {
 		t.Parallel()
 		c := claim(t, relay.ModeHost, func(cfg *claimant.Config) { cfg.BuildLink = nil })
-		if l, _ := c.env.Lease(); l.Address != netip.PrefixFrom(relay.DefaultSegment.Guest, 30) || l.Server != relay.DefaultSegment.Relay {
-			t.Errorf("the lease: %v from %v", l.Address, l.Server)
+		want := netip.PrefixFrom(netip.MustParseAddr(Segment.Guest), 30)
+		if l, _ := c.env.Lease(); l.Address != want || l.Server != netip.MustParseAddr(Segment.Relay) {
+			t.Errorf("the lease: %v from %v, want %v from %s", l.Address, l.Server, want, Segment.Relay)
 		}
 	})
 }
@@ -602,5 +630,34 @@ func TestStopClosesBuildSide(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestFixtureHasNoSegment holds the fixture release's binary to FORM-28: it
+// is started in host mode with no segment, so it refuses a claim without a
+// build_link (relay-claim CLAIM-39).
+func TestFixtureHasNoSegment(t *testing.T) {
+	t.Parallel()
+	ctx := testCtx(t)
+	r, err := Release(fixture.None)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if !r.Declared().Launches {
+		t.Skip("this host cannot start a release's binary")
+	}
+	in, n, err := r.StartHost(ctx, fixture.BinaryName())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Stop()
+	cl := claimant.Claimant{Net: n, Endpoint: in.Claim()}
+	rep, err := cl.Claim(ctx, claimant.Config{CollectorURL: "http://192.0.2.10", UpstreamDNS: []string{"192.0.2.53"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Status != 400 || !strings.HasPrefix(string(rep.Body), "claim refused: build_link") {
+		t.Errorf("answered %d %q, want 400 claim refused: build_link ...", rep.Status, rep.Body)
 	}
 }

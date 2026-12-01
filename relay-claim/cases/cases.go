@@ -17,7 +17,9 @@
 // the cases of one mode to the others (vm: CLAIM-37, CLAIM-38; host:
 // CLAIM-39; container: CLAIM-40; vm and host: CLAIM-41 and the refusal of
 // CLAIM-32); the host-mode case with a build_link to a relay whose build
-// link is not a frame link; the resolver configuration's cases to a relay
+// link is not a frame link; the host-mode case without a build_link to a
+// relay that states no segment, and the refusal of one to a relay that
+// states its segment; the resolver configuration's cases to a relay
 // the harness gives none; and the claimant's cases to a collector that does
 // not claim.
 package cases
@@ -56,6 +58,7 @@ var Cases = slices.Concat([]runner.Case{
 	vmNoLink,
 	hostLink,
 	hostNoLink,
+	hostNoSegment,
 	containerRefusesLink,
 	noDialIntoLink,
 	beforeTheReply,

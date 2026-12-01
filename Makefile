@@ -1,8 +1,8 @@
 .PHONY: check check-docs check-suite check-coverage check-modules check-tidy check-release tidy vet test
 
-# The six specifications, each a Go module in its own directory, and the
+# The seven specifications, each a Go module in its own directory, and the
 # harness they share. Every target that works on modules goes through these.
-SPECS := bootstrap-config collector-inputs collector-outputs executor-initialize relay-claim relay-guest-api
+SPECS := bootstrap-config collector-inputs collector-outputs executor-initialize relay-claim relay-guest-api relay-release-forms
 MODULES := conformance $(SPECS)
 HARNESS := github.com/buildwarden/buildwarden-specs/conformance
 
@@ -22,7 +22,7 @@ PROGRAM ?=
 # cases.
 check: check-docs vet test check-coverage check-modules check-tidy check-release
 
-# The checks that read documents only, over the six directories: layout,
+# The checks that read documents only, over the seven directories: layout,
 # headers and sections, requirement identifiers and lists, schemas and
 # examples, the OpenAPI files, and the collector documents' common part.
 check-docs:
