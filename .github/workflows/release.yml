@@ -99,8 +99,13 @@ jobs:
           set -eu
           git rev-parse --verify --quiet "origin/$PROGRAM^{commit}" > /dev/null ||
             echo "::notice::origin/$PROGRAM is not in the checkout; only a release without a suffix can pass"
-          go run ./conformance/internal/speccheck tag -main origin/main -program "origin/$PROGRAM" $PUSHED "$TAG" \
-            bootstrap-config collector-inputs collector-outputs executor-initialize relay-claim relay-guest-api
+          # The specifications are the Makefile's SPECS at the tag, read with
+          # a goal given on the command line, so that a tag whose Makefile
+          # has no target for it is read the same way.
+          # shellcheck disable=SC2016 # $(SPECS) is make's, not the shell's
+          read -ra specs <<< "$(make -s --no-print-directory --eval='workflow-specs: ; @echo $(SPECS)' workflow-specs)"
+          [ ${#specs[@]} -gt 0 ] || { echo "the Makefile at $TAG names no SPECS" >&2; exit 1; }
+          go run ./conformance/internal/speccheck tag -main origin/main -program "origin/$PROGRAM" $PUSHED "$TAG" "${specs[@]}"
           dir=${TAG%/*}
           version=${TAG##*/}
           release=${version%%-*}
