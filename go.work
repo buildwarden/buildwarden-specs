@@ -23,4 +23,4 @@ use (
 // refuses such a line once no go.mod requires it.
 replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0 => ./conformance
 
-replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.1 => ./conformance
+replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2 => ./conformance
