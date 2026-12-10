@@ -21,7 +21,7 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 | Seam | Specification | Requirement prefix | Newest release |
 |---|---|---|---|
 | 1, the claim | [`relay-claim`](relay-claim/v1.md) | `CLAIM` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/relay-claim/v0.1.0) |
-| 2, the outputs a collector stores | [`collector-outputs`](collector-outputs/v1.md) | `COLLOUT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/collector-outputs/v0.1.0) |
+| 2, the outputs a collector stores | [`collector-outputs`](collector-outputs/v1.md) | `COLLOUT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/collector-outputs/v0.1.0); `v0.2.0` is next |
 | 2, the inputs and signals a collector serves | [`collector-inputs`](collector-inputs/v1.md) | `COLLIN` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/collector-inputs/v0.1.0) |
 | 3, the relay's guest API | [`relay-guest-api`](relay-guest-api/v1.md) | `GUEST` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/relay-guest-api/v0.1.0) |
 | 5, the executor's `initialize` | [`executor-initialize`](executor-initialize/v1.md) | `INIT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/executor-initialize/v0.1.0) |
