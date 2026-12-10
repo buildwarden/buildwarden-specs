@@ -28,10 +28,14 @@ type Declared struct {
 	Address string
 	// ResolverConfig says that the relay is started with a resolver
 	// configuration the harness gives it, which the cases for an absent
-	// upstream_dns need. An external relay is not.
-	ResolverConfig bool
+	// upstream_dns need. An external relay is not, and nor is one whose
+	// file declares no_resolver_config; NoResolverConfig says the latter:
+	// the relay reads no resolver configuration at all.
+	ResolverConfig   bool
+	NoResolverConfig bool
 	// ClaimToken says whether the relay can be started with a claim token,
-	// and NoClaimToken whether it can be started without one.
+	// and NoClaimToken whether it can be started without one. A relay whose
+	// file declares token_required cannot be, wherever its {token} is.
 	ClaimToken   bool
 	NoClaimToken bool
 
@@ -90,14 +94,15 @@ func (f File) Declared() Declared {
 	}
 	if r := f.Relay; r != nil {
 		d.Mode, d.Link, d.BuildLink, d.AddressByLauncher, d.Segment = r.Mode, r.Link, r.BuildLink, r.AddressByLauncher, r.Segment
+		d.NoResolverConfig = r.NoResolverConfig
 		if f.Launcher == "external" {
 			d.Address = f.External.Address
 			d.ClaimToken = f.External.Token != ""
 			d.NoClaimToken = !d.ClaimToken
 		} else {
-			d.ResolverConfig = true
+			d.ResolverConfig = !r.NoResolverConfig
 			d.ClaimToken = slices.Contains(names, "token")
-			d.NoClaimToken = !slices.Contains(required, "token")
+			d.NoClaimToken = !slices.Contains(required, "token") && !r.TokenRequired
 		}
 	}
 	if c := f.Collector; c != nil {

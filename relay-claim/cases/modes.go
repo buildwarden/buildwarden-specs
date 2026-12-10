@@ -51,10 +51,41 @@ func withLink(d target.Declared) string {
 }
 
 func withResolverConfig(d target.Declared) string {
-	if !d.ResolverConfig {
+	switch {
+	case d.NoResolverConfig:
+		return "the target declares that the relay reads no resolver configuration"
+	case !d.ResolverConfig:
 		return "the harness does not give the relay its resolver configuration"
 	}
 	return ""
+}
+
+func withoutResolverConfig(d target.Declared) string {
+	if !d.NoResolverConfig {
+		return "the target does not declare that the relay reads no resolver configuration"
+	}
+	return ""
+}
+
+// noResolverConfig claims a fresh relay that reads no resolver
+// configuration without upstream_dns: it has no resolvers, so the claim is
+// refused, naming upstream_dns, and the relay is still claimable with them.
+var noResolverConfig = runner.Case{
+	Name:    "a relay that reads no resolver configuration refuses a claim without upstream_dns",
+	Cites:   []string{"CLAIM-32", "CLAIM-48", "CLAIM-49"},
+	Role:    "relay",
+	Ends:    true,
+	Applies: withoutResolverConfig,
+	Run: func(t *runner.T) {
+		r := startRelay(t, attach.Params{})
+		r.tunnel(collector.New(collector.Form{}, nil))
+		rep := r.send(r.base().with(claim{"upstream_dns": remove}))
+		if refusal(t, "a claim without upstream_dns", rep, http.StatusBadRequest, "claim refused: ", false) &&
+			!strings.Contains(string(rep.Body), "upstream_dns") {
+			t.Errorf("the refusal %q does not name upstream_dns", rep.Body)
+		}
+		accepted(t, "a claim with upstream_dns after the refusal", r.send(r.base()))
+	},
 }
 
 // The second listed resolver of resolverOrder.

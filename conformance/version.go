@@ -35,7 +35,7 @@ type Model struct {
 var Models = []Model{
 	// The claimant (package claimant), and the relay's claim endpoint
 	// (package relay).
-	{Directory: "relay-claim", Version: "v0.1.0"},
+	{Directory: "relay-claim", Version: "v0.2.0"},
 	// The collector that tests a relay (package collector), which also
 	// serves the bootstrap config a relay carries, and the relay's side of
 	// the collector protocol (package relay).
@@ -44,7 +44,7 @@ var Models = []Model{
 	{Directory: "bootstrap-config", Version: "v0.1.0"},
 	// The build environment and its address lease (packages buildenv and
 	// dhcp).
-	{Directory: "relay-guest-api", Version: "v0.1.0"},
+	{Directory: "relay-guest-api", Version: "v0.2.0"},
 	// A relay's release, its manifest and its binary's launch interface
 	// (package release, and the fixture releases of package
 	// release/fixture).

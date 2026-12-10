@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // TunnelURL is the collector_url that selects the tunnel (CLAIM-22).
@@ -36,11 +39,11 @@ type Claim struct {
 	// CaptureMode is one of the four modes; an empty or absent field is
 	// CaptureNone.
 	CaptureMode string
-	// Roots are the certificates of upstream_ca_certs, and SystemRoots
-	// whether the system's roots are trusted beside them (CLAIM-26,
-	// CLAIM-27).
-	Roots       []*x509.Certificate
-	SystemRoots bool
+	// Roots are the certificates of upstream_ca_certs, the only roots the
+	// relay trusts upstream; NoUpstreamTLS says the claim sent null, and
+	// the relay opens no upstream TLS connection at all (CLAIM-26).
+	Roots         []*x509.Certificate
+	NoUpstreamTLS bool
 	// Environment is nil for a claim that carries none. Its fields are as
 	// sent: whether they can be used is found at the start (CLAIM-28).
 	Environment *Environment
@@ -50,6 +53,9 @@ type Claim struct {
 	// are the servers the relay resolves through (CLAIM-31, CLAIM-32).
 	UpstreamDNS []netip.Addr
 	Resolvers   []netip.Addr
+	// BuildTimeout is the claim's build_timeout_seconds, or 0 when it has
+	// none (CLAIM-55).
+	BuildTimeout time.Duration
 }
 
 // Tunnel says whether the claim selects the tunnel.
@@ -97,8 +103,10 @@ type member struct {
 // members. Where relay-claim lets a relay be lenient, this one is not: a
 // member whose name is a field's in another case, a member named twice, a
 // member whose value is null, and anything after the object are each
-// refused, because a claimant sends none of them (CLAIM-17, CLAIM-18). A
-// member whose name is no field is refused with the reason CLAIM-19 gives.
+// refused, because a claimant sends none of them (CLAIM-17, CLAIM-18); the
+// claim's upstream_ca_certs alone may be null, a value of its own
+// (CLAIM-26). A member whose name is no field is refused with the reason
+// CLAIM-19 gives.
 func object(b []byte, where string, fields []string) ([]member, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
@@ -129,7 +137,7 @@ func object(b []byte, where string, fields []string) ([]member, error) {
 			return nil, invalid("%sthe member %q is the field %q in another case", where, name, fields[i])
 		case seen[name]:
 			return nil, invalid("%sthe member %q is given twice", where, name)
-		case string(v) == "null":
+		case string(v) == "null" && (where != "" || name != "upstream_ca_certs"):
 			return nil, invalid("%sthe member %q is null", where, name)
 		}
 		seen[name] = true
@@ -188,7 +196,7 @@ func bytesField(m member, where string) ([]byte, error) {
 }
 
 var (
-	claimFields       = []string{"collector_url", "collector_token", "capture_mode", "upstream_ca_certs", "upstream_system_ca", "environment", "build_link", "upstream_dns"}
+	claimFields       = []string{"collector_url", "collector_token", "capture_mode", "upstream_ca_certs", "environment", "build_link", "upstream_dns", "build_timeout_seconds"}
 	environmentFields = []string{"type", "payload", "metadata"}
 	buildLinkFields   = []string{"prefix", "relay", "guest"}
 )
@@ -204,9 +212,9 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Claim{CaptureMode: CaptureNone, SystemRoots: true}
+	c := &Claim{CaptureMode: CaptureNone}
 	var link, dns *member
-	systemCA := true
+	rootsSent := false
 	for i := range members {
 		m := members[i]
 		switch m.name {
@@ -217,13 +225,14 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 		case "capture_mode":
 			c.CaptureMode, err = text(m, "")
 		case "upstream_ca_certs":
+			rootsSent = true
+			if string(m.value) == "null" {
+				c.NoUpstreamTLS = true
+				break
+			}
 			var entries []string
 			if entries, err = texts(m, ""); err == nil {
 				c.Roots, err = roots(entries)
-			}
-		case "upstream_system_ca":
-			if json.Unmarshal(m.value, &systemCA) != nil {
-				err = invalid("upstream_system_ca is not a boolean")
 			}
 		case "environment":
 			c.Environment, err = environment(m)
@@ -231,14 +240,13 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 			link = &members[i]
 		case "upstream_dns":
 			dns = &members[i]
+		case "build_timeout_seconds":
+			c.BuildTimeout, err = buildTimeout(m)
 		}
 		if err != nil {
 			return nil, err
 		}
 	}
-	// What the claim says of the system's roots matters only beside roots
-	// of its own (CLAIM-27).
-	c.SystemRoots = systemCA || len(c.Roots) == 0
 	switch c.CaptureMode {
 	case "", CaptureNone:
 		c.CaptureMode = CaptureNone
@@ -264,12 +272,22 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 	if c.Tunnel() && !tunnel {
 		return nil, invalid("collector_url selects the tunnel, but none is open")
 	}
+	// The relay has no roots of its own: the claim names them, or says by
+	// null that there are none (CLAIM-26).
+	if !rootsSent {
+		return nil, invalid("upstream_ca_certs is required: a non-empty list of PEM bundles, or null for no upstream TLS")
+	}
 	return c, nil
 }
 
-// roots reads upstream_ca_certs. An entry that holds no PEM certificate is
-// refused: the Go relay ignores it (D5), a value that cannot be used.
+// roots reads upstream_ca_certs. An empty list is refused, as more likely a
+// claimant that found no certificates than one that meant none, which is
+// null; and so is an entry that holds no PEM certificate, which the Go
+// relay ignores (D5), a value that cannot be used (CLAIM-26).
 func roots(entries []string) ([]*x509.Certificate, error) {
+	if len(entries) == 0 {
+		return nil, invalid("upstream_ca_certs: the list is empty; send null for no upstream TLS")
+	}
 	var out []*x509.Certificate
 	for i, e := range entries {
 		rest := []byte(e)
@@ -295,6 +313,22 @@ func roots(entries []string) ([]*x509.Certificate, error) {
 		}
 	}
 	return out, nil
+}
+
+// buildTimeout reads build_timeout_seconds: a positive integer of seconds,
+// written as one, that a time.Duration holds (CLAIM-55).
+func buildTimeout(m member) (time.Duration, error) {
+	s := string(m.value)
+	n, err := strconv.ParseInt(s, 10, 64)
+	switch {
+	case err != nil && strings.Trim(s, "0123456789") == "" && s != "":
+		return 0, invalid("build_timeout_seconds %s is larger than this relay can hold", s)
+	case err != nil || n < 1 || s[0] == '0':
+		return 0, invalid("build_timeout_seconds is not a positive integer")
+	case n > int64(math.MaxInt64/time.Second):
+		return 0, invalid("build_timeout_seconds %s is larger than this relay can hold", s)
+	}
+	return time.Duration(n) * time.Second, nil
 }
 
 func environment(m member) (*Environment, error) {

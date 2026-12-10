@@ -37,9 +37,11 @@ type Exchange struct {
 	// a Host no origin at that address has.
 	Origin string
 	// Port is 80 or 443; ServerName is the name the client sent at the TLS
-	// handshake, empty over HTTP.
+	// handshake, empty over HTTP, and Group the key exchange group the
+	// handshake negotiated, 0 over HTTP.
 	Port       int
 	ServerName string
+	Group      tls.CurveID
 	From       string
 	Method     string
 	Host       string
@@ -71,18 +73,25 @@ func Body(name, path string) []byte {
 	return []byte(name + " " + path + "\n")
 }
 
+// Groups are the key exchange groups an origin's TLS accepts, in its order
+// of preference: the hybrid post-quantum group first, so that a client that
+// offers it negotiates it (relay-guest-api GUEST-43).
+var Groups = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}
+
 // Origins are the harness's origin servers: HTTP on port 80 and TLS on port
 // 443 of each origin's address, with leaves from one CA. By default each
 // answers every request 200 with Body; a case can give an origin a handler
-// of its own. Each records every exchange.
+// of its own. Each records every exchange, and counts every TLS handshake a
+// client began on 443, whether or not a request followed.
 type Origins struct {
 	ca      *CA
 	origins []Origin
 
-	mu        sync.Mutex
-	handlers  map[string]http.Handler
-	exchanges []Exchange
-	servers   []*http.Server
+	mu         sync.Mutex
+	handlers   map[string]http.Handler
+	exchanges  []Exchange
+	handshakes int
+	servers    []*http.Server
 }
 
 // StartOrigins starts origins on n, with leaves from ca. Each origin's
@@ -137,7 +146,14 @@ func (o *Origins) serve(ctx context.Context, n attach.Network, addr netip.Addr, 
 		srv := &http.Server{Handler: o.handler(port, names), ReadHeaderTimeout: 30 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
 		if port == 443 {
 			srv.TLSConfig = &tls.Config{
-				MinVersion: tls.VersionTLS12,
+				MinVersion:       tls.VersionTLS12,
+				CurvePreferences: Groups,
+				GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+					o.mu.Lock()
+					o.handshakes++
+					o.mu.Unlock()
+					return nil, nil
+				},
 				GetCertificate: func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
 					if c, ok := certs[strings.ToLower(h.ServerName)]; ok {
 						return c, nil
@@ -175,6 +191,15 @@ func (o *Origins) Exchanges() []Exchange {
 	return slices.Clone(o.exchanges)
 }
 
+// Handshakes is how many TLS handshakes clients began with the origins on
+// port 443: each ClientHello received, whether or not the handshake
+// completed or a request followed.
+func (o *Origins) Handshakes() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.handshakes
+}
+
 // Close stops every origin server.
 func (o *Origins) Close() error {
 	o.mu.Lock()
@@ -206,7 +231,7 @@ func (o *Origins) handler(port int, names []string) http.Handler {
 			Header: r.Header.Clone(), Body: body,
 		}
 		if r.TLS != nil {
-			ex.ServerName = r.TLS.ServerName
+			ex.ServerName, ex.Group = r.TLS.ServerName, r.TLS.CurveID
 		}
 		if slices.Contains(names, host) {
 			ex.Origin = host

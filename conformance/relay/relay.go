@@ -526,7 +526,7 @@ func (r *Relay) start(c *Claim) (*Session, error) {
 			return fail(err)
 		}
 	}
-	if s.ca, err = newCA(); err != nil {
+	if s.ca, err = newCA(CALifetime(c.BuildTimeout)); err != nil {
 		return fail(err)
 	}
 	if r.cfg.Build != nil {

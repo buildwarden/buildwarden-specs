@@ -397,7 +397,9 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 
 	b64 := func(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 	env := `"environment":{"payload":"` + b64(envPayload) + `","metadata":"oA=="}`
-	tu := `"collector_url":"http://collector.tunnel"`
+	pemCA := `["` + strings.ReplaceAll(string(testCA(t)), "\n", `\n`) + `"]`
+	tc := `"collector_url":"http://collector.tunnel"`
+	tu := tc + `,"upstream_ca_certs":` + pemCA
 	link := func(prefix, relay, guest string) string {
 		return `{` + tu + `,"upstream_dns":["192.0.2.53"],"build_link":{"prefix":"` + prefix + `","relay":"` + relay + `","guest":"` + guest + `"}}`
 	}
@@ -413,17 +415,26 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 		{`{` + tu + `}{}`, "invalid claim: "},
 		{`{` + tu + `} x`, "invalid claim: "},
 		{`{"collector_url":1}`, "invalid claim: "},
-		{`{` + tu + `,"upstream_system_ca":"no"}`, "invalid claim: "},
-		{`{` + tu + `,"upstream_ca_certs":[1]}`, "invalid claim: "},
-		{`{` + tu + `,"upstream_ca_certs":[null]}`, "invalid claim: "},
-		{`{` + tu + `,"upstream_ca_certs":["no certificate"]}`, "invalid claim: "},
+		{`{` + tu + `,"upstream_system_ca":false}`, `invalid claim: unknown field "upstream_system_ca"`},
+		{`{` + tc + `,"upstream_dns":["192.0.2.53"]}`, "invalid claim: upstream_ca_certs is required"},
+		{`{` + tc + `,"upstream_ca_certs":[]}`, "invalid claim: upstream_ca_certs: the list is empty"},
+		{`{` + tc + `,"upstream_ca_certs":"x"}`, "invalid claim: upstream_ca_certs is not an array of strings"},
+		{`{` + tc + `,"upstream_ca_certs":[1]}`, "invalid claim: "},
+		{`{` + tc + `,"upstream_ca_certs":[null]}`, "invalid claim: "},
+		{`{` + tc + `,"upstream_ca_certs":["no certificate"]}`, "invalid claim: upstream_ca_certs[0] holds no PEM certificate"},
+		{`{` + tu + `,"environment":null}`, `invalid claim: the member "environment" is null`},
+		{`{` + tu + `,"build_timeout_seconds":0}`, "invalid claim: build_timeout_seconds is not a positive integer"},
+		{`{` + tu + `,"build_timeout_seconds":-5}`, "invalid claim: build_timeout_seconds is not a positive integer"},
+		{`{` + tu + `,"build_timeout_seconds":1.5}`, "invalid claim: build_timeout_seconds is not a positive integer"},
+		{`{` + tu + `,"build_timeout_seconds":"60"}`, "invalid claim: build_timeout_seconds is not a positive integer"},
+		{`{` + tu + `,"build_timeout_seconds":99999999999999999999}`, "invalid claim: build_timeout_seconds 99999999999999999999 is larger"},
 		{`{` + tu + `,"environment":"x"}`, "invalid claim: "},
 		{`{` + tu + `,"environment":{"payload":"e30","metadata":"oA=="}}`, "invalid claim: "},
 		{`{` + tu + `,"environment":{"payload":"e3\n0=","metadata":"oA=="}}`, "invalid claim: "},
 		{`{` + tu + `,"environment":{"payload":"e30=","metadata":"oA==","extra":1}}`, `invalid claim: environment: unknown field "extra"`},
 		{`{` + tu + `,"build_link":1}`, "invalid claim: "},
-		{`{"collector_url":""}`, "invalid claim: collector_url is required"},
-		{`{"collector_token":"x"}`, "invalid claim: collector_url is required"},
+		{`{"collector_url":"","upstream_ca_certs":null}`, "invalid claim: collector_url is required"},
+		{`{"collector_token":"x","upstream_ca_certs":null}`, "invalid claim: collector_url is required"},
 		{`{` + tu + `,"capture_mode":"everything"}`, "invalid claim: "},
 		{link("2001:db8::/64", "2001:db8::1", "2001:db8::2"), "invalid claim: build_link: "},
 		{link("192.0.2.1/30", "192.0.2.1", "192.0.2.2"), "invalid claim: build_link: "},
@@ -472,13 +483,13 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 	default:
 	}
 	// Still claimable, on the tunnel that was open (CLAIM-16, CLAIM-48).
-	rep, err = fx.cl.ClaimBody(c, []byte(`{`+tu+`,"upstream_dns":["192.0.2.53"],`+env+`,"capture_mode":"","upstream_ca_certs":["`+strings.ReplaceAll(string(testCA(t)), "\n", `\n`)+`"],"upstream_system_ca":false}`))
+	rep, err = fx.cl.ClaimBody(c, []byte(`{`+tu+`,"upstream_dns":["192.0.2.53"],`+env+`,"capture_mode":""}`))
 	expect(t, rep, err, 200, "{")
 	s, err := fx.r.Session(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cl := s.Claim(); cl.CaptureMode != CaptureNone || cl.SystemRoots || len(cl.Roots) != 1 {
+	if cl := s.Claim(); cl.CaptureMode != CaptureNone || cl.NoUpstreamTLS || len(cl.Roots) != 1 {
 		t.Errorf("the claim was read as %+v", cl)
 	}
 	// The endpoint no longer accepts connections (CLAIM-47).
@@ -490,9 +501,21 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 	}
 }
 
+func TestCALifetime(t *testing.T) {
+	for _, tc := range []struct{ timeout, want time.Duration }{
+		{0, 25 * time.Hour},
+		{2 * time.Hour, 25 * time.Hour},
+		{48 * time.Hour, 49 * time.Hour},
+	} {
+		if got := CALifetime(tc.timeout); got != tc.want {
+			t.Errorf("CALifetime(%v) = %v, want %v", tc.timeout, got, tc.want)
+		}
+	}
+}
+
 func testCA(t *testing.T) []byte {
 	t.Helper()
-	ca, err := newCA()
+	ca, err := newCA(CALifetime(0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,8 +581,11 @@ func TestClaimBeingProcessed(t *testing.T) {
 	_ = conn.Close()
 	expect(t, probe(400), nil, 400, "invalid claim: collector_url is required")
 	opened(t, fx, collector.New(collector.Form{}, nil))
-	rep, err = fx.cl.ClaimBody(c, []byte(`{"collector_url":"http://collector.tunnel","upstream_dns":["192.0.2.53"]}`))
+	rep, err = fx.cl.ClaimBody(c, []byte(`{"collector_url":"http://collector.tunnel","upstream_ca_certs":null,"upstream_dns":["192.0.2.53"]}`))
 	expect(t, rep, err, 200, "{")
+	if s, err := fx.r.Session(c); err != nil || !s.Claim().NoUpstreamTLS {
+		t.Errorf("a claim with upstream_ca_certs null: %v", err)
+	}
 }
 
 // TestFailedStartsSpendTheRelay: an environment that cannot be used, a
@@ -593,7 +619,9 @@ func TestFailedStartsSpendTheRelay(t *testing.T) {
 		}},
 		"an unreachable collector": {cfg: claimant.Config{CollectorURL: "http://" + collectorAddr.String()}},
 		"a collector_url of ftp":   {cfg: claimant.Config{CollectorURL: "ftp://collector.example/"}},
-		"an unresolvable name":     {cfg: claimant.Config{CollectorURL: "http://collector.example"}},
+		// The relay has no roots for a collector (CLAIM-23, CLAIM-50).
+		"an https collector_url": {cfg: claimant.Config{CollectorURL: "https://" + collectorAddr.String()}},
+		"an unresolvable name":   {cfg: claimant.Config{CollectorURL: "http://collector.example"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

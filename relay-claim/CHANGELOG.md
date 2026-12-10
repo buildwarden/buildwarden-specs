@@ -17,6 +17,44 @@ it will be released as.
   without a `build_link`, expects the refusal, and then claims it with one
   (CLAIM-39, CLAIM-48). The suite needs the harness's `conformance/v0.3.0`,
   whose target format states a host-mode relay's segment.
+- **Incompatible:** `upstream_ca_certs` is required (CLAIM-26). It is a
+  non-empty array of PEM bundles, the only roots of the relay's upstream
+  TLS, or `null`, no roots, with which the relay opens no upstream TLS
+  connection at all. A claim with the field absent, an empty array, or an
+  entry that holds no certificate or one that cannot be parsed is refused
+  `400 invalid claim: `. Every claimant that leaves the field out is now
+  refused: the Go relay's claimants do (Known divergences, N36). A relay
+  has no roots of its own, and its upstream scheme is the one the build
+  asked for.
+- **Incompatible:** CLAIM-27 and the field `upstream_system_ca` are
+  removed; a claim that carries it is refused as one with an unknown
+  field (CLAIM-19). The identifier is not reused.
+- CLAIM-55 is new: the optional field `build_timeout_seconds`, a positive
+  integer, after which the relay's CA is valid until the claim plus the
+  larger of 24 hours and the timeout, plus an hour; without it, the claim
+  plus 25 hours.
+- CLAIM-54 is new: a container-mode relay takes as its address the one
+  IPv4 address of the build interface its launch names
+  (`relay-release-forms`, FORM-28), and refuses the claim with none or
+  several. It is not machine-checked.
+- CLAIM-8, CLAIM-12, CLAIM-25 and CLAIM-50 are narrowed, so that Known
+  divergences D5 to D8 are no longer allowed: the token is accepted only
+  as `Bearer <token>`; a tunnel request without its upgrade headers is
+  answered `400`; a `capture_mode` that is none of its values is refused;
+  and an unusable `environment` is found before the ledger stream opens.
+- CLAIM-18, CLAIM-20 and CLAIM-32 say that `null` is a value of
+  `upstream_ca_certs` of its own, that the field is not an optional one,
+  and that a relay that reads no resolver configuration has none.
+- Known divergences N34 to N39 are new, and the pointer to the design that
+  numbered D1 to N33 names where it is kept now.
+- The suite sends the harness's CA in every claim it means to be accepted,
+  and gains cases for the refused `upstream_ca_certs`, for `null` (an HTTP
+  fetch succeeds and the origin sees no TLS handshake), for a relay that
+  declares it reads no resolver configuration, for an `https`
+  `collector_url` that fails the start, and for the CA's lifetime. It
+  drops the `upstream_system_ca` cases. It needs the harness at
+  `conformance/v0.3.0-dev.3`, whose target format declares
+  `no_resolver_config`.
 
 ## v0.1.0
 

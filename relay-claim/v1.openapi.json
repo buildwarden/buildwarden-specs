@@ -95,7 +95,7 @@
       "post": {
         "operationId": "claim",
         "summary": "Claim the relay for one build",
-        "x-requirements": ["CLAIM-17", "CLAIM-21", "CLAIM-22", "CLAIM-23", "CLAIM-24", "CLAIM-25", "CLAIM-26", "CLAIM-27", "CLAIM-28", "CLAIM-29", "CLAIM-30", "CLAIM-31", "CLAIM-32", "CLAIM-52"],
+        "x-requirements": ["CLAIM-17", "CLAIM-21", "CLAIM-22", "CLAIM-23", "CLAIM-24", "CLAIM-25", "CLAIM-26", "CLAIM-28", "CLAIM-29", "CLAIM-30", "CLAIM-31", "CLAIM-32", "CLAIM-52", "CLAIM-54", "CLAIM-55"],
         "requestBody": {
           "required": true,
           "description": "The claim, at most 16 MiB (CLAIM-52).",

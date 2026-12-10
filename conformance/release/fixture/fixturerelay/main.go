@@ -158,10 +158,10 @@ func values(args []string, token string) (launch, error) {
 	}
 	_, hasIf := given["build-if"]
 	switch {
-	case v.mode == "vm" && !hasIf:
-		return v, fmt.Errorf("--build-if is missing; vm mode takes the build link's interface")
-	case v.mode != "vm" && hasIf && fault == "":
-		return v, fmt.Errorf("--build-if is for vm mode, and the mode is %s", v.mode)
+	case (v.mode == "vm" || v.mode == "container") && !hasIf:
+		return v, fmt.Errorf("--build-if is missing; %s mode takes the build link's interface", v.mode)
+	case v.mode == "host" && hasIf && fault == "":
+		return v, fmt.Errorf("--build-if is for vm and container mode, and the mode is %s", v.mode)
 	}
 	switch {
 	case fault == "token":

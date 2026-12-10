@@ -39,6 +39,8 @@
 //	prefix = "192.0.2.0/30"; relay = "192.0.2.1"; guest = "192.0.2.2"
 //	[relay.segment]                                  host mode, optional: the segment it was started with
 //	prefix = "10.100.0.0/30"; relay = "10.100.0.1"; guest = "10.100.0.2"
+//	no_resolver_config = true                        optional: it reads no resolver configuration
+//	token_required = true                            optional, exec and oci: it cannot start without {token}
 //
 //	[collector]                                      role "collector"
 //	attachment = "claims" | "listens"
@@ -68,7 +70,16 @@
 // line holds {claim}, outside an optional group or in a variable of its env;
 // its build_link and its segment are outside the ranges the sandbox uses;
 // and an oci relay's link is "ip". The sandbox gives an exec relay a frames
-// link as its file descriptor 3.
+// link as its file descriptor 3, and names an "ip" build link's relay end in
+// {build_if}, which a relay on a frames link or an external one cannot hold.
+//
+// no_resolver_config declares that the relay reads no resolver
+// configuration of its platform, so that the sandbox's is not one it has:
+// the cases for a claim with no upstream_dns then expect a refusal.
+// token_required declares that the relay cannot start without a claim
+// token, wherever its command line or env holds {token}, which it must:
+// a token given in a variable of env is otherwise one the harness may leave
+// out.
 package target
 
 import (
@@ -185,6 +196,12 @@ type Relay struct {
 	// relay's -subnet. Absent, the relay was started without one, and
 	// refuses such a claim (relay-claim CLAIM-39).
 	Segment *BuildLink `toml:"segment"`
+	// NoResolverConfig declares that the relay reads no resolver
+	// configuration of its platform (relay-claim CLAIM-32).
+	NoResolverConfig bool `toml:"no_resolver_config"`
+	// TokenRequired declares that the relay cannot be started without a
+	// claim token, which its command line or env gives as {token}.
+	TokenRequired bool `toml:"token_required"`
 }
 
 // BuildLink is a claim's build_link: the segment's network and the relay's
@@ -380,12 +397,21 @@ func (f File) checkRelay() error {
 	}
 	switch f.Launcher {
 	case "exec":
-		return checkArgv("exec.argv", f.Exec.Argv, f.Exec.Env, relayPlaceholders, true)
+		if err := checkArgv("exec.argv", f.Exec.Argv, f.Exec.Env, relayPlaceholders, true); err != nil {
+			return err
+		}
+		return f.checkRelayStart(f.Exec.Argv, f.Exec.Env)
 	case "oci":
 		if err := checkOCI(f.OCI); err != nil {
 			return err
 		}
-		return checkArgv("oci.args", f.OCI.Args, f.OCI.Env, relayPlaceholders, false)
+		if err := checkArgv("oci.args", f.OCI.Args, f.OCI.Env, relayPlaceholders, false); err != nil {
+			return err
+		}
+		return f.checkRelayStart(f.OCI.Args, f.OCI.Env)
+	}
+	if r.TokenRequired {
+		return errors.New("relay.token_required is for a relay the harness starts, with {token} in its command line or env; an external relay's token is external.token")
 	}
 	e := f.External
 	if e.URL != "" || len(e.SessionToken) > 0 {
@@ -418,6 +444,29 @@ func (f File) checkRelay() error {
 		}
 	case e.Address != "":
 		return errors.New("external.address is for a relay with address_by_launcher; this relay's address is relay.build_link.relay")
+	}
+	return nil
+}
+
+// checkRelayStart checks what an exec or oci relay's command line and env
+// hold against what its [relay] declares: {build_if} names the relay's end
+// of an "ip" build link, so a frames link cannot give it, and token_required
+// needs {token} somewhere to give.
+func (f File) checkRelayStart(argv Argv, env map[string]string) error {
+	var names []string
+	for _, a := range argv {
+		for _, w := range a.Words {
+			names = append(names, placeholderNames(w)...)
+		}
+	}
+	for _, v := range env {
+		names = append(names, placeholderNames(v)...)
+	}
+	if f.Relay.Link == "frames" && slices.Contains(names, "build_if") {
+		return errors.New("{build_if} names the relay's interface of an \"ip\" build link, and this relay's relay.link is \"frames\", a socket it is handed as its file descriptor 3")
+	}
+	if f.Relay.TokenRequired && !slices.Contains(names, "token") {
+		return errors.New("relay.token_required is declared, and the command line and env hold no {token} to give the relay its claim token")
 	}
 	return nil
 }

@@ -96,7 +96,7 @@ func (r *relayRun) listed() []string {
 func (r *relayRun) claim() {
 	t := r.t
 	r.coll = collector.New(collector.Form{}, nil)
-	cfg := claimant.Config{UpstreamDNS: r.listed()}
+	cfg := claimant.Config{UpstreamDNS: r.listed(), UpstreamCACerts: []string{string(r.up.CA.PEM())}}
 	if l := r.d.BuildLink; l != nil {
 		cfg.BuildLink = &claimant.BuildLink{Prefix: l.Prefix, Relay: l.Relay, Guest: l.Guest}
 	}
