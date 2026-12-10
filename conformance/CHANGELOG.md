@@ -26,6 +26,13 @@ line of `go.work` to it.
   binary `release/fixture/fixturerelay`, the harness's relay stand-in on the
   launch interface; `inprocess` runs a suite's release cases against the
   conforming one.
+- `speccheck release -program` counts the harness as touched when the
+  tree's `conformance/` differs from the harness's newest pre-release tag of
+  its head, not from the merge base with `main`: measured from `main`, the
+  program trunk's own harness work counted as every change's, and each
+  changed specification was asked for a `-dev` tag that no change would
+  bring. A head with no pre-release tag is measured from the merge base, as
+  before.
 - A host-mode relay target states the segment its relay was started with,
   if any, in the table `[relay.segment]` (`prefix`, `relay`, `guest`, as
   `build_link`), which a relay builds its link on for a claim without a

@@ -245,3 +245,82 @@ func TestTagCheckout(t *testing.T) {
 		t.Errorf("stderr %q does not say to check out the tag", stderr.String())
 	}
 }
+
+// TestReleaseProgramHarness holds what speccheck release reads from git for
+// a program trunk's change: the harness is touched when the tree's differs
+// from its newest pre-release tag of its head, not when it differs from the
+// merge base with main, as the trunk's does for as long as the program runs.
+func TestReleaseProgramHarness(t *testing.T) {
+	c := tagRepo(t)
+	for _, tt := range []struct {
+		name    string
+		at      string            // the commit checked out
+		write   map[string]string // files written over the checkout, not committed
+		untag   string            // a tag of tagRepo's the case is run without
+		main    bool              // checked by main's rules, with no -program
+		wantErr string            // "" for a pass
+	}{
+		// From the merge base, c1, the harness of every commit of the trunk
+		// is changed: these two cases fail when it is measured from there.
+		{name: "the tagged harness, required at its newest pre-release", at: "c2"},
+		{name: "the tagged harness, required at the next -dev tag", at: "c4",
+			wantErr: `relay-claim/go.mod: requires the harness at "v0.2.0-dev.2", and the head of conformance/CHANGELOG.md is v0.2.0: a program trunk's specification requires v0.2.0-dev.1, the harness's newest pre-release of its head`},
+		{name: "a harness changed since its tag, required at the next -dev tag", at: "c4",
+			write: map[string]string{"conformance/CHANGELOG.md": "# Changelog\n\n## v0.2.0\n\n- Another change.\n\n## v0.1.0\n"}},
+		{name: "a harness changed since its tag, required at the tag", at: "c2",
+			write:   map[string]string{"conformance/CHANGELOG.md": "# Changelog\n\n## v0.2.0\n\n- Another change.\n\n## v0.1.0\n"},
+			wantErr: `relay-claim/go.mod: requires the harness at "v0.2.0-dev.1", and the head of conformance/CHANGELOG.md is v0.2.0: a program trunk's specification requires v0.2.0-dev.2, the -dev tag wf tag-next pushes for the harness this change touches`},
+		{name: "a harness with a new file since its tag", at: "c2",
+			write:   map[string]string{"conformance/new.go": "package conformance\n"},
+			wantErr: "a program trunk's specification requires v0.2.0-dev.2, the -dev tag wf tag-next pushes for the harness this change touches"},
+		// With no pre-release tag of the head there is nothing tagged to
+		// measure from: the merge base, from which the trunk's harness is
+		// changed, so the first -dev tag is the one required.
+		{name: "a head with no pre-release tag is measured from the merge base", at: "c2", untag: "conformance/v0.2.0-dev.1"},
+		// main's rules are left alone: its change is measured from the merge
+		// base, whatever is tagged.
+		{name: "main's rules measure the harness from the merge base", at: "c2", main: true,
+			wantErr: `relay-claim/go.mod: requires the harness at "v0.2.0-dev.1", a pre-release, and the head of conformance/CHANGELOG.md is v0.2.0: only a program trunk's specification requires a pre-release of the harness`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sh := func(args ...string) {
+				t.Helper()
+				if _, err := git(args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sh("checkout", "-q", "--detach", c[tt.at])
+			t.Cleanup(func() {
+				git("reset", "-q", "--hard")
+				git("clean", "-q", "-fd")
+			})
+			if tt.untag != "" {
+				sh("tag", "-d", tt.untag)
+				t.Cleanup(func() { git("tag", tt.untag, c["c2"]) })
+			}
+			for file, content := range tt.write {
+				if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := []string{"release", "-base", "main"}
+			if !tt.main {
+				args = append(args, "-program")
+			}
+			var stdout, stderr bytes.Buffer
+			status := run(append(args, "relay-claim"), &stdout, &stderr)
+			if tt.wantErr == "" {
+				if status != 0 {
+					t.Fatalf("status %d, want 0; stderr:\n%s", status, stderr.String())
+				}
+				return
+			}
+			if status != 1 {
+				t.Fatalf("status %d, want 1; stdout %q, stderr %q", status, stdout.String(), stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tt.wantErr) {
+				t.Errorf("stderr %q does not contain %q", stderr.String(), tt.wantErr)
+			}
+		})
+	}
+}

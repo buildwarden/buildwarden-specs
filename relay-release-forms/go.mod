@@ -2,7 +2,7 @@ module github.com/buildwarden/buildwarden-specs/relay-release-forms
 
 go 1.26.3
 
-require github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.1
+require github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.2
 
 require (
 	github.com/BurntSushi/toml v1.6.0 // indirect

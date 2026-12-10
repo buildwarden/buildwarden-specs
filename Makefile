@@ -79,7 +79,9 @@ check-tidy:
 # newest-tag rule counts releases only, so main's patches may stay below a
 # program's pre-releases. The
 # change is measured from the merge base of BASE and HEAD, so the history and
-# the tags must be there.
+# the tags must be there. A program trunk's harness alone is measured from
+# its newest pre-release tag of its head, once it has one: from main, the
+# trunk's own harness work would count as every change's.
 check-release:
 	@echo "speccheck release: from $(BASE)$(if $(PROGRAM), (a program trunk's change))"; \
 	$(SPECCHECK) release -base $(BASE) $(if $(PROGRAM),-program) $(SPECS)

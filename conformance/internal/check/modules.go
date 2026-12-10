@@ -167,6 +167,9 @@ type DirRelease struct {
 	// Dir is the directory: a specification's, or the harness's.
 	Dir string
 	// Changed says whether the change under check touches the directory.
+	// For the harness of a program trunk's change, it says whether the
+	// tree's harness differs from its newest pre-release tag of its head,
+	// when it has one: whether it is still the harness that tag names.
 	Changed bool
 	// Tags are the versions of its tags <dir>/vX.Y.Z that exist.
 	Tags []string

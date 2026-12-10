@@ -11,7 +11,8 @@
 // check reads it. docs runs the checks that read documents only; modules,
 // the module checks a parser can make; release, the release checks of the
 // change from the merge base of <ref> and HEAD to the working tree, with
-// -program those of a program trunk's change (check.Release). tag is the
+// -program those of a program trunk's change (check.Release), whose harness
+// is measured from its newest pre-release tag instead. tag is the
 // release workflow's check of the tag it releases: the checkout is at the
 // tagged commit, the tag's vX.Y.Z is the version at the head of its
 // directory's CHANGELOG.md, and a specification's go.mod requires a harness
@@ -38,6 +39,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/internal/check"
+	"github.com/buildwarden/buildwarden-specs/conformance/spec"
 )
 
 func main() {
@@ -99,7 +101,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 // release gathers from git what the release check needs: for the harness
 // and each specification, whether the change touches it and which tags it
-// has.
+// has. A directory is touched when the working tree differs in it from the
+// merge base of base and HEAD. A program trunk's harness is measured
+// otherwise, by harnessFrom.
 func release(repo fs.FS, base string, program bool, specs []string) error {
 	mb, err := git("merge-base", base, "HEAD")
 	if err != nil {
@@ -108,15 +112,21 @@ func release(repo fs.FS, base string, program bool, specs []string) error {
 	mb = strings.TrimSpace(mb)
 	var dirs []check.DirRelease
 	for _, dir := range append([]string{check.Harness}, specs...) {
-		changed, err := git("diff", "--name-only", mb, "--", dir)
+		versions, err := tagged(dir)
+		if err != nil {
+			return err
+		}
+		from := mb
+		if program && dir == check.Harness {
+			if from, err = harnessFrom(repo, versions, mb); err != nil {
+				return err
+			}
+		}
+		changed, err := git("diff", "--name-only", from, "--", dir)
 		if err != nil {
 			return err
 		}
 		untracked, err := git("ls-files", "--others", "--exclude-standard", "--", dir)
-		if err != nil {
-			return err
-		}
-		versions, err := tagged(dir)
 		if err != nil {
 			return err
 		}
@@ -127,6 +137,37 @@ func release(repo fs.FS, base string, program bool, specs []string) error {
 		})
 	}
 	return check.Release(repo, dirs, program)
+}
+
+// harnessFrom is the commit a program trunk's change to the harness is
+// measured from: the harness's newest pre-release tag of the version at the
+// head of conformance/CHANGELOG.md, given the versions of its tags. The
+// trunk's harness differs from main's for as long as the program runs, so
+// from the merge base with main every change into the trunk would count the
+// trunk's own harness work as its own; from the tag, a change touches the
+// harness only when its tree's harness is no longer the one tagged, which
+// is when wf tag-next pushes the next -dev tag for it. While the head has
+// no pre-release tag there is nothing tagged to measure from, and the
+// change is measured from mb, the merge base, as every other directory is.
+func harnessFrom(repo fs.FS, versions []string, mb string) (string, error) {
+	file := check.Harness + "/" + spec.ChangelogFile
+	b, err := fs.ReadFile(repo, file)
+	if err != nil {
+		return "", err
+	}
+	head, err := spec.ChangelogVersion(b)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", file, err)
+	}
+	newest := check.Newest(check.PrereleasesOf(versions, head))
+	if newest == "" {
+		return mb, nil
+	}
+	commit, err := git("rev-parse", "--verify", "refs/tags/"+check.Harness+"/"+newest+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(commit), nil
 }
 
 // tagged returns the versions of the directory's tags, <dir>/v*, its

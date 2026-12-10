@@ -234,6 +234,11 @@ new release of the directory at fault.
   pre-release of its head, `conformance vX.Y.Z-dev.N` or `-rc.N`, or, when
   the same change touches the harness, the next `-dev` tag `wf tag-next`
   pushes for it at that merge (`make check-release PROGRAM=1` checks which).
+  A change touches the harness when its tree's `conformance/` differs from
+  that newest pre-release tag, not from `main`, from which the program
+  trunk's harness differs for as long as the program runs; while the
+  harness's head has no pre-release tag, when it differs from the merge base
+  with `main`, as for every other directory.
   `go.work` then replaces that version by `./conformance` too, and a replace
   line at a pre-release no `go.mod` requires is refused. The harness's tag
   is pushed first, and the `release` workflow confirms the required harness
