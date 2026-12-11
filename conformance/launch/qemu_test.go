@@ -2,6 +2,7 @@ package launch
 
 import (
 	"context"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -165,4 +166,45 @@ func TestFakeQEMU(t *testing.T) {
 	}
 	// A process that has exited is not signalled again.
 	stopProcess(cmd.Process, done, syscall.SIGTERM)
+}
+
+// TestWaitAccepting: the claim endpoint is served once it accepts a
+// connection, however late in the limit; an endpoint that never accepts,
+// or a VM that exits, fails with its reason.
+func TestWaitAccepting(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			return
+		}
+		defer l.Close()
+		if c, err := l.Accept(); err == nil {
+			_ = c.Close()
+		}
+	}()
+	if err := waitAccepting(context.Background(), 5*time.Second, nil, addr); err != nil {
+		t.Fatalf("a late listener: %v", err)
+	}
+
+	l, err = net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := l.Addr().String()
+	_ = l.Close()
+	if err := waitAccepting(context.Background(), 100*time.Millisecond, nil, closed); err == nil || !strings.Contains(err.Error(), "did not serve its claim endpoint") {
+		t.Errorf("an endpoint that never accepts: %v", err)
+	}
+	exited := make(chan struct{})
+	close(exited)
+	if err := waitAccepting(context.Background(), 5*time.Second, exited, closed); err == nil || !strings.Contains(err.Error(), "the VM exited before") {
+		t.Errorf("an exited VM: %v", err)
+	}
 }

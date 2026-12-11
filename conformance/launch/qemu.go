@@ -72,7 +72,8 @@ func (a *qemuRelay) Close() error { return a.sb.Close() }
 
 // Start boots a fresh VM in a new instance of the sandbox, with a claim
 // token of its own when its kernel command line takes one, and returns once
-// a line of its serial console matches qemu.ready.
+// a line of its serial console matches qemu.ready and then its claim
+// endpoint accepts a connection.
 func (a *qemuRelay) Start(ctx context.Context, p attach.Params) (attach.Instance, error) {
 	sb, err := a.sb.Reserve()
 	if err != nil {
@@ -145,7 +146,35 @@ func (in *qemuInstance) start(ctx context.Context, p attach.Params) error {
 		return fmt.Errorf("starting %q: %w", argv[0], err)
 	}
 	go in.wait()
-	return in.console.waitReady(ctx, sandbox.StartLimit, in.done, in.f.QEMU.Ready)
+	deadline := time.Now().Add(sandbox.StartLimit)
+	if err := in.console.waitReady(ctx, sandbox.StartLimit, in.done, in.f.QEMU.Ready); err != nil {
+		return err
+	}
+	// A relay may log its start before it listens; the claim endpoint is
+	// served once it accepts a connection, within the same StartLimit.
+	return waitAccepting(ctx, time.Until(deadline), in.done, in.endpoint.Address)
+}
+
+// waitAccepting waits, for at most limit, until address accepts a TCP
+// connection, which it then closes, or until exited is closed.
+func waitAccepting(ctx context.Context, limit time.Duration, exited <-chan struct{}, address string) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	var d net.Dialer
+	for {
+		c, err := d.DialContext(ctx, "tcp", address)
+		if err == nil {
+			_ = c.Close()
+			return nil
+		}
+		select {
+		case <-exited:
+			return fmt.Errorf("the VM exited before it served its claim endpoint %s", address)
+		case <-ctx.Done():
+			return fmt.Errorf("the VM did not serve its claim endpoint %s within %s", address, sandbox.StartLimit)
+		case <-time.After(sandbox.StartPoll):
+		}
+	}
 }
 
 // hostAccel is the accelerator a VM is booted with: KVM when /dev/kvm

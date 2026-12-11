@@ -29,7 +29,7 @@
 //	initrd     = "path/initramfs"                    and its initramfs
 //	memory_mib = 256                                 the guest's memory
 //	append     = "console=ttyS0 key={token} ..."     the kernel command line
-//	ready      = "regular expression"                a console line that says the relay serves
+//	ready      = "regular expression"                a console line that says the relay started
 //
 //	[external]                                       launcher "external": already running
 //	claim    = "host:port"                           a relay: its claim endpoint, or
@@ -85,7 +85,8 @@
 // gateway on its upstream link, which the guest's init configures; {claim}
 // and {build_if} are refused, since the guest's init owns both. Its ready is
 // a regular expression (Go's syntax) that a line of the serial console
-// matches once the relay serves its claim endpoint. A qemu relay's link is
+// matches once the relay has started; the instance is ready when, after it,
+// the claim endpoint accepts a connection. A qemu relay's link is
 // "ip", it has a build_link, it declares no_resolver_config, since the
 // harness gives a guest no resolver configuration, and pre_claim_address =
 // false, since the harness cannot address a guest's interface.

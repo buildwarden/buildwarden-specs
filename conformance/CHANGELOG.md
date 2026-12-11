@@ -90,7 +90,8 @@ line of `go.work` to it.
   `{upstream_addr}`, `{upstream_prefix}` and `{upstream_gw}` (`{claim}` and
   `{build_if}` are refused: the guest's init owns both). The instance is
   ready when a line of its serial console, which is its log, matches
-  `ready` within the sandbox's start limit. It needs root, as `oci` does.
+  `ready` and then its claim endpoint accepts a connection, both within the
+  sandbox's start limit. It needs root, as `oci` does.
   A qemu relay's link is `ip`, with a `build_link`, and it declares
   `no_resolver_config` and `pre_claim_address = false`.
 - `[relay] pre_claim_address = false` declares that a vm-mode relay's build
