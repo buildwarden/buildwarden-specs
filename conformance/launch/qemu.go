@@ -79,7 +79,7 @@ func (a *qemuRelay) Start(ctx context.Context, p attach.Params) (attach.Instance
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", a.f.Path, err)
 	}
-	in := &qemuInstance{f: a.f, sb: sb, done: make(chan struct{})}
+	in := &qemuInstance{f: a.f, sb: sb, harness: a.sb.Harness(), done: make(chan struct{})}
 	in.console = newConsole(&in.log, a.ready)
 	if err := in.start(ctx, p); err != nil {
 		err = fmt.Errorf("%s: %w", a.f.Path, err)
@@ -98,6 +98,7 @@ func (a *qemuRelay) Start(ctx context.Context, p attach.Params) (attach.Instance
 type qemuInstance struct {
 	f        target.File
 	sb       *sandbox.Instance
+	harness  attach.Network
 	endpoint attach.Endpoint
 	cmd      *exec.Cmd
 	done     chan struct{}
@@ -152,17 +153,17 @@ func (in *qemuInstance) start(ctx context.Context, p attach.Params) error {
 	}
 	// A relay may log its start before it listens; the claim endpoint is
 	// served once it accepts a connection, within the same StartLimit.
-	return waitAccepting(ctx, time.Until(deadline), in.done, in.endpoint.Address)
+	return waitAccepting(ctx, time.Until(deadline), in.done, in.harness, in.endpoint.Address)
 }
 
 // waitAccepting waits, for at most limit, until address accepts a TCP
-// connection, which it then closes, or until exited is closed.
-func waitAccepting(ctx context.Context, limit time.Duration, exited <-chan struct{}, address string) error {
+// connection from n, the claimant's side, which it then closes, or until
+// exited is closed.
+func waitAccepting(ctx context.Context, limit time.Duration, exited <-chan struct{}, n attach.Network, address string) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	var d net.Dialer
 	for {
-		c, err := d.DialContext(ctx, "tcp", address)
+		c, err := n.Dial(ctx, "tcp", address)
 		if err == nil {
 			_ = c.Close()
 			return nil

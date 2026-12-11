@@ -3,6 +3,7 @@ package launch
 import (
 	"context"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/buildwarden/buildwarden-specs/conformance/attach"
 )
 
 // The qemu launcher's tests are tier 0, as the other relay launchers' are:
@@ -172,6 +175,7 @@ func TestFakeQEMU(t *testing.T) {
 // connection, however late in the limit; an endpoint that never accepts,
 // or a VM that exits, fails with its reason.
 func TestWaitAccepting(t *testing.T) {
+	local := attach.Host(netip.MustParseAddr("127.0.0.1"))
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +193,7 @@ func TestWaitAccepting(t *testing.T) {
 			_ = c.Close()
 		}
 	}()
-	if err := waitAccepting(context.Background(), 5*time.Second, nil, addr); err != nil {
+	if err := waitAccepting(context.Background(), 5*time.Second, nil, local, addr); err != nil {
 		t.Fatalf("a late listener: %v", err)
 	}
 
@@ -199,12 +203,12 @@ func TestWaitAccepting(t *testing.T) {
 	}
 	closed := l.Addr().String()
 	_ = l.Close()
-	if err := waitAccepting(context.Background(), 100*time.Millisecond, nil, closed); err == nil || !strings.Contains(err.Error(), "did not serve its claim endpoint") {
+	if err := waitAccepting(context.Background(), 100*time.Millisecond, nil, local, closed); err == nil || !strings.Contains(err.Error(), "did not serve its claim endpoint") {
 		t.Errorf("an endpoint that never accepts: %v", err)
 	}
 	exited := make(chan struct{})
 	close(exited)
-	if err := waitAccepting(context.Background(), 5*time.Second, exited, closed); err == nil || !strings.Contains(err.Error(), "the VM exited before") {
+	if err := waitAccepting(context.Background(), 5*time.Second, exited, local, closed); err == nil || !strings.Contains(err.Error(), "the VM exited before") {
 		t.Errorf("an exited VM: %v", err)
 	}
 }
