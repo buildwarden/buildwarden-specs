@@ -201,7 +201,10 @@ func accelWhy(accel string) string {
 // image's kernel and initramfs booted directly, with no default device, no
 // display and no reboot; the serial console on standard output; an entropy
 // device (relay-release-forms FORM-33); and one virtio NIC per tap, each on
-// the inherited file descriptor 3 + its index, with GuestMACs. The CPU is
+// the inherited file descriptor 3 + its index, with GuestMACs and no option
+// ROM: a kernel booted directly needs none, and qemu refuses a NIC whose ROM
+// file is not installed (Debian's ipxe-qemu is only recommended on arm64).
+// The CPU is
 // the host's under KVM and qemu's most capable model under TCG, either of
 // which runs the guest's architecture's kernel.
 func qemuArgv(f target.File, accel string, v map[string]string) ([]string, error) {
@@ -225,7 +228,7 @@ func qemuArgv(f target.File, accel string, v map[string]string) ([]string, error
 		id := "n" + strconv.Itoa(i)
 		argv = append(argv,
 			"-netdev", fmt.Sprintf("tap,id=%s,fd=%d", id, 3+i),
-			"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,mac=%s", id, mac))
+			"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,mac=%s,romfile=", id, mac))
 	}
 	return argv, nil
 }

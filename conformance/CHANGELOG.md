@@ -85,7 +85,7 @@ line of `go.work` to it.
   sandbox, with KVM when `/dev/kvm` opens and TCG otherwise, which the
   instance's log names. Each of the relay's links is bridged there to a
   tap, the build link's first, which qemu gives the guest as a virtio NIC
-  with a fixed MAC; the guest holds the relay's upstream address, which its
+  with a fixed MAC and no option ROM; the guest holds the relay's upstream address, which its
   kernel command line gives it through the placeholders `{token}`,
   `{upstream_addr}`, `{upstream_prefix}` and `{upstream_gw}` (`{claim}` and
   `{build_if}` are refused: the guest's init owns both). The instance is
