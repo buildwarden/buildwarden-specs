@@ -3,8 +3,6 @@ package relay
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -67,9 +65,10 @@ func (c *bufConn) Read(b []byte) (int, error) { return c.r.Read(b) }
 
 // baseClient is the relay's client of a collector at a base URL of its own
 // (CLAIM-23): it dials on the upstream network, resolving a name through the
-// claim's resolvers in their order (CLAIM-31). An https base URL is verified
-// against the system's roots and the claim's upstream_ca_certs, which is
-// this model's reading: relay-claim names no roots for the collector.
+// claim's resolvers in their order (CLAIM-31). relay-claim names no roots
+// for an https collector, and this relay has none of its own, so it refuses
+// one at the start (CLAIM-23, CLAIM-50): the claim's upstream_ca_certs are
+// the build's upstream's, not the collector's.
 func baseClient(raw string, up attach.Network, c *Claim) (*http.Client, string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -78,25 +77,17 @@ func baseClient(raw string, up attach.Network, c *Claim) (*http.Client, string, 
 	if u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, "", fmt.Errorf("collector_url %q is not an http or https base URL", raw)
 	}
+	if u.Scheme == "https" {
+		return nil, "", errors.New("collector_url: https needs roots this relay does not have")
+	}
 	if up == nil {
 		return nil, "", errors.New("the relay has no upstream network to reach a collector_url on")
 	}
 	base := strings.TrimRight(raw, "/")
-	pool, err := x509.SystemCertPool()
-	if err != nil || pool == nil {
-		pool = x509.NewCertPool()
-	}
-	for _, r := range c.Roots {
-		pool.AddCert(r)
-	}
 	var p http.Protocols
 	p.SetHTTP1(true)
-	if u.Scheme == "https" {
-		p.SetHTTP2(true)
-	}
 	tr := &http.Transport{
-		Protocols:       &p,
-		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+		Protocols: &p,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(address)
 			if err != nil {

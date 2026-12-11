@@ -155,6 +155,36 @@ address_by_launcher = true
 			},
 		},
 		{
+			name: "a relay that reads no resolver configuration and requires its token",
+			text: `role = "relay"
+os = ["linux"]
+launcher = "exec"
+[exec]
+argv = ["relay", "--mode=vm", "--claim-addr={claim}", "--build-if={build_if}"]
+env = { WARDEN_CLAIM_TOKEN = "{token}" }
+[relay]
+mode = "vm"
+link = "ip"
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+no_resolver_config = true
+token_required = true
+`,
+			want: Declared{
+				Role: "relay", Launcher: "exec", Mode: "vm", Link: "ip",
+				BuildLink:        &BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"},
+				NoResolverConfig: true, ClaimToken: true, FreshInstances: true,
+			},
+		},
+		{
+			name: "an external relay that reads no resolver configuration",
+			text: relayExternal + "no_resolver_config = true\n",
+			want: Declared{
+				Role: "relay", Launcher: "external", Mode: "vm", Link: "ip",
+				BuildLink:        &BuildLink{Prefix: "192.0.2.0/30", Relay: "192.0.2.1", Guest: "192.0.2.2"},
+				NoResolverConfig: true, ClaimToken: true,
+			},
+		},
+		{
 			name: "a release at a path",
 			text: releaseDir,
 			want: Declared{Role: "release", FreshInstances: true},
@@ -275,6 +305,10 @@ func TestParseErrors(t *testing.T) {
 		{name: "an external relay with a collector's url", text: strings.Replace(relayExternal, `token =`, "url = \"u\"\ntoken =", 1), wantErr: "external.url and external.session_token are for a collector that listens"},
 		{name: "an external relay assigned its address without naming it", text: strings.Replace(strings.Replace(relayExternal, `build_link = { prefix = "192.0.2.0/30", relay = "192.0.2.1", guest = "192.0.2.2" }`, "address_by_launcher = true", 1), "", "", 1), wantErr: "external.address is missing (an external relay with address_by_launcher names its own address)"},
 		{name: "an external relay naming an address it was not assigned", text: strings.Replace(relayExternal, `token =`, "address = \"192.0.2.1\"\ntoken =", 1), wantErr: "external.address is for a relay with address_by_launcher"},
+		{name: "build_if on a frames link", text: strings.Replace(relayHost, `"{claim}"]`, `"{claim}", "--build-if={build_if}"]`, 1), wantErr: `{build_if} names the relay's interface of an "ip" build link, and this relay's relay.link is "frames"`},
+		{name: "build_if in an external request", text: strings.Replace(relayExternal, `claim = "127.0.0.1:8301"`, `request = ["r", "{build_if}"]`, 1), wantErr: "external.request: {build_if} is not a placeholder here, which takes none"},
+		{name: "token_required without {token}", text: strings.Replace(relayHost, `WARDEN_CLAIM_TOKEN = "{token}"`, `RUST_LOG = "info"`, 1) + "token_required = true\n", wantErr: "relay.token_required is declared, and the command line and env hold no {token}"},
+		{name: "token_required on an external relay", text: relayExternal + "token_required = true\n", wantErr: "relay.token_required is for a relay the harness starts"},
 		{name: "no attachment", text: strings.Replace(collectorDisk, `attachment = "claims"`, "", 1), wantErr: "collector.attachment is missing; it is one of claims, listens"},
 		{name: "an unknown attachment", text: strings.Replace(collectorDisk, `attachment = "claims"`, `attachment = "dials"`, 1), wantErr: `collector.attachment "dials" is not one this harness knows (claims, listens)`},
 		{name: "a collector that claims, external", text: "role = \"collector\"\nos = [\"linux\"]\nlauncher = \"external\"\n[external]\nurl = \"u\"\n[collector]\nattachment = \"claims\"\n", wantErr: `a collector that claims is started against a claim address, so its launcher is "exec" or "oci"`},

@@ -87,7 +87,7 @@ func TestRelayInEveryMode(t *testing.T) {
 			d := a.Declared()
 			cfg := claimant.Config{
 				CollectorToken: "sess", CaptureMode: relay.CaptureAll,
-				UpstreamCACerts: []string{string(up.CA.PEM())}, UpstreamSystemCA: new(bool),
+				UpstreamCACerts: []string{string(up.CA.PEM())},
 			}
 			// vm mode takes its resolvers from its resolver configuration;
 			// the others are given them in the claim.

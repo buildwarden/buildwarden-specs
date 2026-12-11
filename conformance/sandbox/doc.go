@@ -32,7 +32,9 @@
 // container-mode relay that takes the first non-loopback IPv4 address it
 // finds as its own (the Go relay's relay.DetectSelfIP) therefore takes its
 // build address, and a vm-mode relay that takes the first interface of
-// /sys/class/net in sorted order but lo takes its build interface.
+// /sys/class/net in sorted order but lo takes its build interface. A relay
+// that is told its build interface's name instead is given it as
+// {build_if} (package target): Names.Build, reserved with the instance.
 //
 // An exec relay is started in a mount namespace of its own in which
 // /etc/resolv.conf is the sandbox's resolver configuration (ResolvConf) and

@@ -19,16 +19,13 @@
       "enum": ["", "none", "headers", "bodies", "all"]
     },
     "upstream_ca_certs": {
-      "description": "Extra roots for the relay's upstream TLS, each a PEM bundle of one or more certificates (CLAIM-26).",
-      "type": "array",
+      "description": "The only roots of the relay's upstream TLS, each a PEM bundle of one or more certificates; null for none, so that the relay opens no upstream TLS connection (CLAIM-26).",
+      "type": ["array", "null"],
+      "minItems": 1,
       "items": {
         "type": "string",
         "pattern": "-----BEGIN CERTIFICATE-----"
       }
-    },
-    "upstream_system_ca": {
-      "description": "false, with a non-empty upstream_ca_certs, leaves the system roots out (CLAIM-27).",
-      "type": "boolean"
     },
     "environment": {
       "description": "The build's base environment, recorded as the ledger's environment record (CLAIM-28).",
@@ -90,8 +87,13 @@
         "type": "string",
         "format": "ipv4"
       }
+    },
+    "build_timeout_seconds": {
+      "description": "How long the build may run, in seconds; the relay's certificate authority covers it (CLAIM-55).",
+      "type": "integer",
+      "minimum": 1
     }
   },
-  "required": ["collector_url"],
+  "required": ["collector_url", "upstream_ca_certs"],
   "additionalProperties": false
 }

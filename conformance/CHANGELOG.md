@@ -47,6 +47,37 @@ line of `go.work` to it.
   (`inprocess.HostWithoutSegment`), started with none. The fixture
   releases' binary has the stand-in's build side in host mode, started with
   no segment (`relay-release-forms` FORM-28).
+- A relay target's command line may hold `{build_if}`, the name of the
+  relay's end of its `ip` build link, which the sandbox reserves with the
+  instance and creates before the relay is claimed; the exec and oci
+  launchers give it alike. A target whose link is `frames`, and an
+  external relay, cannot hold it.
+- `[relay]` may declare `no_resolver_config = true`, a relay that reads no
+  resolver configuration (`target.Declared.NoResolverConfig`; the cases
+  that need the sandbox's then do not apply), and, for an exec or oci
+  relay, `token_required = true`, a relay that cannot start without the
+  claim token its command line or env gives as `{token}`, which must be
+  there.
+- The claimant always sends `upstream_ca_certs`: a nil
+  `claimant.Config.UpstreamCACerts` is `null`, no roots. `UpstreamSystemCA`
+  is removed (`relay-claim` v0.2.0, CLAIM-26, CLAIM-27).
+- The harness's relay refuses an absent or empty `upstream_ca_certs`,
+  accepts `null` for that member alone and then opens no upstream TLS
+  connection, answering `502`; it has no system roots, refuses an `https`
+  `collector_url` at its start, offers X25519MLKEM768 first upstream
+  (`relay-guest-api` v0.2.0, GUEST-43), and reads `build_timeout_seconds`,
+  its CA valid until the claim plus the larger of 24 hours and it, plus an
+  hour (CLAIM-55).
+- The origins prefer X25519MLKEM768, record the group each exchange's
+  handshake negotiated (`upstream.Exchange.Group`), and count every TLS
+  handshake begun on 443 (`upstream.Origins.Handshakes`), whether or not a
+  request followed.
+- The in-process configurations gain `container-without-resolver-config`
+  (`inprocess.NoResolverConfig`), a container-mode relay that reads no
+  resolver configuration and declares so.
+- An exec or oci relay instance's `Stop` is idempotent, so that a case may
+  stop a relay it started before it starts the next at the same address.
+- The models are written from `relay-claim` and `relay-guest-api` v0.2.0.
 
 ## v0.2.1
 

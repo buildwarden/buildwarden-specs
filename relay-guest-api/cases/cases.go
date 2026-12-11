@@ -66,6 +66,8 @@ var Cases = []runner.Case{
 	intercepted,
 	proxiedTLS,
 	untrustedUpstream,
+	hybridGroup,
+	noUpstreamRoots,
 	unchanged,
 	resolvedUpstream,
 	unreachableUpstream,

@@ -83,11 +83,10 @@ func TestTunnelAndClaim(t *testing.T) {
 	c := Claimant{Net: loopback, Endpoint: s.endpoint()}
 	cfg := Config{
 		CollectorToken: "sess", CaptureMode: "all",
-		UpstreamCACerts:  []string{testCA(t)},
-		UpstreamSystemCA: boolp(false),
-		Environment:      &Environment{Type: "oci-image/v1", Payload: []byte(`{"type":"oci-image/v1"}`), Metadata: []byte{0xa0}},
-		BuildLink:        &BuildLink{Prefix: "192.0.2.0/30", Relay: "192.0.2.1", Guest: "192.0.2.2"},
-		UpstreamDNS:      []string{"198.51.100.53"},
+		UpstreamCACerts: []string{testCA(t)},
+		Environment:     &Environment{Type: "oci-image/v1", Payload: []byte(`{"type":"oci-image/v1"}`), Metadata: []byte{0xa0}},
+		BuildLink:       &BuildLink{Prefix: "192.0.2.0/30", Relay: "192.0.2.1", Guest: "192.0.2.2"},
+		UpstreamDNS:     []string{"198.51.100.53"},
 	}
 	tun, rep, err := c.Session(ctx(t), coll, cfg)
 	if err != nil {
@@ -145,14 +144,15 @@ func TestTunnelAndClaim(t *testing.T) {
 }
 
 // TestClaimLeavesOutEmptyFields holds the claim to CLAIM-20: a field with no
-// value is not sent.
+// value is not sent, but for upstream_ca_certs, which is required and is
+// null when the claimant names no roots (CLAIM-26).
 func TestClaimLeavesOutEmptyFields(t *testing.T) {
 	t.Parallel()
 	b, err := json.Marshal(Config{CollectorURL: TunnelURL})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(b) != `{"collector_url":"http://collector.tunnel"}` {
+	if string(b) != `{"collector_url":"http://collector.tunnel","upstream_ca_certs":null}` {
 		t.Errorf("claim = %s", b)
 	}
 	validate(t, schema(t, "v1.config.schema.json"), b)

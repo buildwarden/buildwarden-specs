@@ -95,6 +95,11 @@ var Modes = []string{relay.ModeHost, relay.ModeVM, relay.ModeContainer}
 // relay started without a segment (HostWithoutSegment).
 const NoSegment = "host-without-segment"
 
+// NoResolverConfig is the name of the in-process configuration of a
+// container-mode relay that reads no resolver configuration
+// (ContainerWithoutResolverConfig).
+const NoResolverConfig = "container-without-resolver-config"
+
 // Relay is an attachment of the harness's relay in mode. In host mode the
 // relay is started with Segment, which the attachment states.
 func Relay(mode string) (attach.Attachment, error) {
@@ -128,12 +133,27 @@ func HostWithoutSegment() attach.Attachment {
 	return a
 }
 
+// ContainerWithoutResolverConfig is an attachment of the harness's relay in
+// container mode that reads no resolver configuration, as a relay that reads
+// no file does, and declares so: it refuses a claim without upstream_dns
+// (relay-claim CLAIM-32).
+func ContainerWithoutResolverConfig() attach.Attachment {
+	a := &relayAttachment{mode: relay.ModeContainer, claim: memnet.New(), up: memnet.New(), build: memnet.New(), noResolvConf: true}
+	a.d = a.declared("ip")
+	a.d.AddressByLauncher = true
+	a.d.Address = ContainerRelay.Addr().String()
+	a.d.ResolverConfig, a.d.NoResolverConfig = false, true
+	return a
+}
+
 type relayAttachment struct {
-	mode  string
-	d     target.Declared
-	claim *memnet.Net
-	up    *memnet.Net
-	build *memnet.Net
+	mode string
+	// noResolvConf starts the relay with no resolver configuration.
+	noResolvConf bool
+	d            target.Declared
+	claim        *memnet.Net
+	up           *memnet.Net
+	build        *memnet.Net
 }
 
 func (a *relayAttachment) declared(link string) target.Declared {
@@ -204,9 +224,13 @@ func (a *relayAttachment) Start(ctx context.Context, p attach.Params) (attach.In
 		_, _ = rand.Read(b)
 		token = hex.EncodeToString(b)
 	}
+	conf := ResolvConf
+	if a.noResolvConf {
+		conf = nil
+	}
 	r, err := relay.Start(ctx, relay.Config{
 		Net: a.claim.Host(ClaimRelay), Token: token,
-		Upstream: a.up.Host(UpstreamRelay), ResolvConf: ResolvConf, Own: own,
+		Upstream: a.up.Host(UpstreamRelay), ResolvConf: conf, Own: own,
 		Build: guest,
 	})
 	if err != nil {
@@ -259,7 +283,8 @@ type Configuration struct {
 
 // Configurations are the in-process configurations of role, in a fixed
 // order: for "relay" the three modes, host mode started with Segment,
-// then host mode without a segment (NoSegment); for "collector" the eight
+// then host mode without a segment (NoSegment), then container mode with no
+// resolver configuration (NoResolverConfig); for "collector" the eight
 // forms; and for "release" the conforming fixture release. A module's go
 // test runs its suite against each, so that each case runs at least once
 // where it applies.
@@ -271,6 +296,7 @@ func Configurations(role string) []Configuration {
 			out = append(out, Configuration{Name: m, New: func() (attach.Attachment, error) { return Relay(m) }})
 		}
 		out = append(out, Configuration{Name: NoSegment, New: func() (attach.Attachment, error) { return HostWithoutSegment(), nil }})
+		out = append(out, Configuration{Name: NoResolverConfig, New: func() (attach.Attachment, error) { return ContainerWithoutResolverConfig(), nil }})
 	case "collector":
 		forms := Forms()
 		names := make([]string, 0, len(forms))

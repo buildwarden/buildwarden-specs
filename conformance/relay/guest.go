@@ -58,6 +58,11 @@ const (
 	UpstreamTimeout = 60 * time.Second
 )
 
+// UpstreamGroups are the key exchange groups the relay's upstream TLS offers,
+// in order: the hybrid post-quantum group first, with its key share in the
+// first ClientHello (relay-guest-api GUEST-43).
+var UpstreamGroups = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}
+
 // RelayMAC is the relay's Ethernet address on a frame link.
 var RelayMAC = net.HardwareAddr{0x02, 0x42, 0x57, 0x52, 0x00, 0x01}
 
@@ -201,23 +206,28 @@ func (g *Guest) Start(ctx context.Context, s *Session) error {
 	g.mu.Lock()
 	g.session, g.ctx = s, ctx
 	g.mu.Unlock()
+	// The claim's roots are the only ones (CLAIM-26), and the relay offers
+	// the hybrid post-quantum group first (GUEST-43).
 	roots := x509.NewCertPool()
-	if s.claim.SystemRoots {
-		if sys, err := x509.SystemCertPool(); err == nil && sys != nil {
-			roots = sys
-		}
-	}
 	for _, r := range s.claim.Roots {
 		roots.AddCert(r)
 	}
 	g.upstream = &http.Transport{
-		DialContext:        g.dialUpstream,
-		TLSClientConfig:    &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+		DialContext: g.dialUpstream,
+		TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12,
+			CurvePreferences: UpstreamGroups},
 		DisableCompression: true,
 		DisableKeepAlives:  true,
 		// HTTP/1.1 only: an empty map turns HTTP/2 off.
 		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
 		ResponseHeaderTimeout: UpstreamTimeout,
+	}
+	if s.claim.NoUpstreamTLS {
+		// No upstream TLS connection is opened at all (GUEST-43, GUEST-46):
+		// an https request fails before it dials, and is answered 502.
+		g.upstream.DialTLSContext = func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("upstream TLS is off: the claim's upstream_ca_certs is null")
+		}
 	}
 	g.control = &http.Server{Handler: http.HandlerFunc(g.serveControl), ReadHeaderTimeout: HeaderTimeout}
 	var err error

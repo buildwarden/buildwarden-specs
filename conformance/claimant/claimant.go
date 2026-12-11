@@ -46,16 +46,18 @@ const (
 const MaxClaim = 16 << 20
 
 // Config is a claim, as a claimant sends it (relay-claim, Messages and
-// fields). Fields with no value are left out (CLAIM-20).
+// fields). Fields with no value are left out (CLAIM-20), except
+// upstream_ca_certs, which is required: a nil UpstreamCACerts is sent as
+// null, no upstream roots, so that the relay opens no upstream TLS
+// connection, and an empty one as [], which a relay refuses (CLAIM-26).
 type Config struct {
-	CollectorURL     string       `json:"collector_url"`
-	CollectorToken   string       `json:"collector_token,omitempty"`
-	CaptureMode      string       `json:"capture_mode,omitempty"`
-	UpstreamCACerts  []string     `json:"upstream_ca_certs,omitempty"`
-	UpstreamSystemCA *bool        `json:"upstream_system_ca,omitempty"`
-	Environment      *Environment `json:"environment,omitempty"`
-	BuildLink        *BuildLink   `json:"build_link,omitempty"`
-	UpstreamDNS      []string     `json:"upstream_dns,omitempty"`
+	CollectorURL    string       `json:"collector_url"`
+	CollectorToken  string       `json:"collector_token,omitempty"`
+	CaptureMode     string       `json:"capture_mode,omitempty"`
+	UpstreamCACerts []string     `json:"upstream_ca_certs"`
+	Environment     *Environment `json:"environment,omitempty"`
+	BuildLink       *BuildLink   `json:"build_link,omitempty"`
+	UpstreamDNS     []string     `json:"upstream_dns,omitempty"`
 }
 
 // Environment is the claim's environment; its byte strings are written in

@@ -61,8 +61,9 @@ type webOpts struct {
 	// tee counts them.
 	override map[string]http.HandlerFunc
 	// upstreamCA is the claim's upstream_ca_certs in place of the
-	// harness's origin CA.
+	// harness's origin CA, and noRoots sends it null: no upstream roots.
 	upstreamCA []string
+	noRoots    bool
 }
 
 // startWeb starts a fresh relay and the default world, claims it as o
@@ -71,13 +72,12 @@ func startWeb(t *runner.T, o webOpts) *web {
 	r := startRelay(t)
 	r.coll = collector.New(o.form, o.fault)
 	roots := o.upstreamCA
-	if roots == nil {
+	if roots == nil && !o.noRoots {
 		roots = []string{string(r.up.CA.PEM())}
 	}
-	no := false
 	cfg := claimant.Config{
 		CollectorToken: o.form.Token, UpstreamDNS: r.listed(),
-		UpstreamCACerts: roots, UpstreamSystemCA: &no,
+		UpstreamCACerts: roots,
 	}
 	if l := r.d.BuildLink; l != nil {
 		cfg.BuildLink = &claimant.BuildLink{Prefix: l.Prefix, Relay: l.Relay, Guest: l.Guest}

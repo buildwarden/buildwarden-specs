@@ -19,6 +19,9 @@ it will be released as.
   then on `PUT /v1/environment`.
 - The suite is released with the harness at `conformance/v0.3.0`, as a
   change on the program trunk is, and uses nothing new of it.
+- The suite's claims carry `upstream_ca_certs` as `relay-claim` v0.2.0
+  requires, and the suite needs the harness at `conformance/v0.3.0-dev.3`,
+  whose claimant always sends it; no requirement changes.
 
 ## v0.1.0
 

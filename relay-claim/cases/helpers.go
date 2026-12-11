@@ -131,9 +131,10 @@ func startWorld(t *runner.T, w upstream.World) *upstream.Upstream {
 }
 
 // base is a valid claim that selects the tunnel: the target's build_link,
-// when it declares one, and the world's resolvers as upstream_dns.
+// when it declares one, the world's resolvers as upstream_dns, and the
+// world's CA as the one root of upstream_ca_certs (CLAIM-26).
 func (r *relayRun) base() claim {
-	c := claim{"collector_url": claimant.TunnelURL, "upstream_dns": r.up.DNS()}
+	c := claim{"collector_url": claimant.TunnelURL, "upstream_dns": r.up.DNS(), "upstream_ca_certs": []string{string(r.up.CA.PEM())}}
 	if l := declaredLink(r.d); l != nil {
 		c["build_link"] = l
 	}

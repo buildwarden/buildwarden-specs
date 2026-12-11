@@ -11,15 +11,17 @@ import (
 // and is replaced, at each start, by the value the harness gives it; {{ and
 // }} stand for a literal { and }.
 //
-// For a relay: {claim}, the address the relay serves its claim endpoint on,
-// and {token}, its claim token. For a collector that claims: {claim}, the
+// For a relay: {claim}, the address the relay serves its claim endpoint on;
+// {token}, its claim token; and {build_if}, the name of the relay's end of an
+// "ip" build link, which an exec or oci relay is given before it is claimed.
+// For a collector that claims: {claim}, the
 // claim address it is started against; {token}, the claim token it sends;
 // {out}, its output location; {context}, the build context's directory;
 // {script}, the build script's file; and {capture}, the capture mode. A
 // read-back may hold {out}, and its command {dir}, the directory it writes
 // the layout into.
 var (
-	relayPlaceholders     = []string{"claim", "token"}
+	relayPlaceholders     = []string{"claim", "token", "build_if"}
 	collectorPlaceholders = []string{"claim", "token", "out", "context", "script", "capture"}
 )
 

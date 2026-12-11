@@ -65,7 +65,7 @@ var undecodable = runner.Case{
 				{"an empty body", nil, "invalid claim: "},
 				{"collector_url a number", b.with(claim{"collector_url": 7}).body(), "invalid claim: "},
 				{"upstream_dns a string", b.with(claim{"upstream_dns": "192.0.2.53"}).body(), "invalid claim: "},
-				{"upstream_system_ca a string", b.with(claim{"upstream_system_ca": "false"}).body(), "invalid claim: "},
+				{"upstream_ca_certs a string", b.with(claim{"upstream_ca_certs": b["upstream_ca_certs"].([]string)[0]}).body(), "invalid claim: "},
 				{"environment an array", b.with(claim{"environment": []string{"e30="}}).body(), "invalid claim: "},
 				{"an environment payload that is not base64", b.with(claim{"environment": map[string]any{"payload": "e30*", "metadata": "oA=="}}).body(), "invalid claim: "},
 				{"an environment payload a number", b.with(claim{"environment": map[string]any{"payload": 7, "metadata": "oA=="}}).body(), "invalid claim: "},

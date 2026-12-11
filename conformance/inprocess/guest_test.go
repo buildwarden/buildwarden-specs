@@ -57,7 +57,7 @@ func claim(t *testing.T, mode string, edit func(*claimant.Config)) *claimed {
 	t.Cleanup(func() { _ = c.in.Stop() })
 	c.coll = collector.New(collector.Form{Context: map[string][]byte{"a": []byte("a")}}, nil)
 	d := a.Declared()
-	cfg := claimant.Config{UpstreamDNS: c.up.DNS(), UpstreamCACerts: []string{string(c.up.CA.PEM())}, UpstreamSystemCA: new(bool)}
+	cfg := claimant.Config{UpstreamDNS: c.up.DNS(), UpstreamCACerts: []string{string(c.up.CA.PEM())}}
 	if d.BuildLink != nil {
 		cfg.BuildLink = &claimant.BuildLink{Prefix: d.BuildLink.Prefix, Relay: d.BuildLink.Relay, Guest: d.BuildLink.Guest}
 	}

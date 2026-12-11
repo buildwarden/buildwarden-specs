@@ -233,6 +233,67 @@ var untrustedUpstream = runner.Case{
 	},
 }
 
+// hybridGroup: the relay's upstream TLS negotiates X25519MLKEM768 with an
+// origin that accepts it and prefers it, as the harness's origins do: the
+// relay offered it (GUEST-43's SHOULD, which the runner checks as it checks
+// a MUST).
+var hybridGroup = runner.Case{
+	Name:  "the relay's upstream TLS negotiates X25519MLKEM768 with an origin that supports it",
+	Cites: []string{"GUEST-43"},
+	Role:  "relay",
+	Ends:  true,
+	Run: func(t *runner.T) {
+		w := startWeb(t, webOpts{})
+		rep := w.send(443, originName, request(http.MethodGet, "/hybrid", originName, nil))
+		expect(t, "GET https://"+originName+"/hybrid", rep, http.StatusOK, "", upstream.Body(originName, "/hybrid"))
+		xs := exchangesFor(w.up, "/hybrid")
+		if len(xs) != 1 {
+			t.Fatalf("the origin received %d requests for /hybrid, want 1", len(xs))
+		}
+		if g := xs[0].Group; g != tls.X25519MLKEM768 {
+			t.Errorf("the relay's TLS connection to the origin negotiated %v, want X25519MLKEM768 (0x11EC)", g)
+		}
+	},
+}
+
+// noUpstreamRoots: with upstream_ca_certs null the relay opens no upstream
+// TLS connection at all: a request inside TLS is answered 502 upstream
+// unreachable and recorded, an https: target in absolute form on port 80
+// opens no TLS connection either, the origin sees no TLS handshake on 443,
+// and a request over HTTP is proxied as ever.
+var noUpstreamRoots = runner.Case{
+	Name:  "with upstream_ca_certs null a request inside TLS is answered 502 and recorded, no TLS reaches the origin, and HTTP is proxied",
+	Cites: []string{"GUEST-43", "GUEST-46", "GUEST-49"},
+	Role:  "relay",
+	Ends:  true,
+	Run: func(t *runner.T) {
+		w := startWeb(t, webOpts{noRoots: true})
+		rep := w.send(443, originName, request(http.MethodGet, "/no-roots", originName, nil))
+		refused(t, "GET https://"+originName+"/no-roots with no upstream roots", rep, http.StatusBadGateway, "upstream unreachable\n")
+		_ = w.get(originName, "https://"+originName+"/absolute-https")
+		rep = w.get(originName, "/over-http")
+		expect(t, "GET http://"+originName+"/over-http with no upstream roots", rep, http.StatusOK, "", upstream.Body(originName, "/over-http"))
+		if h := w.up.Origins.Handshakes(); h != 0 {
+			t.Errorf("the origin saw %d TLS handshakes on 443 from a relay with no upstream roots", h)
+		}
+		for _, x := range w.up.Origins.Exchanges() {
+			if x.Port == 443 {
+				t.Errorf("the origin received %s %s over TLS from a relay with no upstream roots", x.Method, x.Target)
+			}
+		}
+		l := w.exit()
+		cs := onPath(l, "/no-roots")
+		if len(cs) != 1 {
+			t.Fatalf("the ledger has %d channels for /no-roots, want the one exchange", len(cs))
+		}
+		last, ok := cs[0].last()
+		st, _ := last.Int("status")
+		if !ok || last.Type != ledger.Close || st != http.StatusBadGateway {
+			t.Errorf("the ledger's %s does not end with the 502", cs[0])
+		}
+	},
+}
+
 // unchanged: the response reaches the build as the origin sent it: its
 // status, its fields with their values and its body, a body the origin
 // encoded among them, which the relay neither decodes nor asks for when the

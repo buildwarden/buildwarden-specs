@@ -20,12 +20,12 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 
 | Seam | Specification | Requirement prefix | Newest release |
 |---|---|---|---|
-| 1, the claim | [`relay-claim`](relay-claim/v1.md) | `CLAIM` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/relay-claim/v0.1.0) |
+| 1, the claim | [`relay-claim`](relay-claim/v1.md) | `CLAIM` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/relay-claim/v0.1.0); `v0.2.0` is next |
 | 2, the outputs a collector stores | [`collector-outputs`](collector-outputs/v1.md) | `COLLOUT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/collector-outputs/v0.1.0); `v0.2.0` is next |
-| 2, the inputs and signals a collector serves | [`collector-inputs`](collector-inputs/v1.md) | `COLLIN` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/collector-inputs/v0.1.0) |
-| 3, the relay's guest API | [`relay-guest-api`](relay-guest-api/v1.md) | `GUEST` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/relay-guest-api/v0.1.0) |
+| 2, the inputs and signals a collector serves | [`collector-inputs`](collector-inputs/v1.md) | `COLLIN` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/collector-inputs/v0.1.0); `v0.2.0` is next |
+| 3, the relay's guest API | [`relay-guest-api`](relay-guest-api/v1.md) | `GUEST` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/relay-guest-api/v0.1.0); `v0.2.0` is next |
 | 5, the executor's `initialize` | [`executor-initialize`](executor-initialize/v1.md) | `INIT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/executor-initialize/v0.1.0) |
-| 6, the bootstrap config | [`bootstrap-config`](bootstrap-config/v1.md) | `BOOTCFG` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/bootstrap-config/v0.1.0) |
+| 6, the bootstrap config | [`bootstrap-config`](bootstrap-config/v1.md) | `BOOTCFG` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/bootstrap-config/v0.1.0); `v0.2.0` is next |
 | 8, the relay's release forms | [`relay-release-forms`](relay-release-forms/v1.md) | `FORM` | Not yet released |
 
 `conformance/` is not a specification: it is the harness the seven suites share,
@@ -120,12 +120,16 @@ These hold in every specification directory.
   Linux sandbox, on the binary's launch interface. It names no
   specification and no version, and a release's file names no producer and
   no digest. A key the format does not name is an error. Command lines
-  hold placeholders, `{claim}`, `{token}` and, for a collector, `{out}`,
-  `{context}`, `{script}` and `{capture}`, and an element of a command line
-  that is itself an array is an optional group, given only when the start
-  has a value for each placeholder in it. The `exec` program gets exactly the
-  `env` the file gives, and the variables of the harness's own environment
-  that `pass_env` names. The package comment of `conformance/target` gives
+  hold placeholders, `{claim}`, `{token}`, for a relay on an `ip` link
+  `{build_if}`, the name of its build link's interface, and, for a
+  collector, `{out}`, `{context}`, `{script}` and `{capture}`, and an
+  element of a command line that is itself an array is an optional group,
+  given only when the start has a value for each placeholder in it. The
+  `exec` program gets exactly the `env` the file gives, and the variables
+  of the harness's own environment that `pass_env` names. A relay's
+  `[relay]` may declare `no_resolver_config`, a relay that reads no
+  resolver configuration, and `token_required`, one that cannot start
+  without the `{token}` its command line or env gives it. The package comment of `conformance/target` gives
   the format key by key. This harness release runs a collector that claims
   by `exec`, a relay by `exec` or `oci` in the Linux sandbox (below), and a
   relay by `external`; a collector by `oci` and a collector that `listens`
