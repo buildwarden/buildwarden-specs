@@ -78,6 +78,32 @@ line of `go.work` to it.
 - An exec or oci relay instance's `Stop` is idempotent, so that a case may
   stop a relay it started before it starts the next at the same address.
 - The models are written from `relay-claim` and `relay-guest-api` v0.2.0.
+- The `qemu` launcher boots a relay's VM image: a kernel and an initramfs
+  that the qemu program `[qemu]` names boots directly (`binary`,
+  `machine`, `kernel`, `initrd`, `memory_mib`, `append`, `ready`, each
+  required, with no default), in the relay's network namespace of the Linux
+  sandbox, with KVM when `/dev/kvm` opens and TCG otherwise, which the
+  instance's log names. Each of the relay's links is bridged there to a
+  tap, the build link's first, which qemu gives the guest as a virtio NIC
+  with a fixed MAC and no option ROM; the guest holds the relay's upstream address, which its
+  kernel command line gives it through the placeholders `{token}`,
+  `{upstream_addr}`, `{upstream_prefix}` and `{upstream_gw}` (`{claim}` and
+  `{build_if}` are refused: the guest's init owns both). The instance is
+  ready when a line of its serial console, which is its log, matches
+  `ready` and then its claim endpoint accepts a connection, both within the
+  sandbox's start limit. It needs root, as `oci` does.
+  A qemu relay's link is `ip`, with a `build_link`, and it declares
+  `no_resolver_config` and `pre_claim_address = false`.
+- `[relay] pre_claim_address = false` declares that a vm-mode relay's build
+  interface holds no address before the claim: the sandbox puts none on
+  it, and `Declared.NoPreClaimAddress` says so to the cases. Absent, it is
+  true, today's behaviour.
+- `run -case <name>`, repeatable, runs only the named cases of the suite,
+  in the suite's order; a name that is no case of the suite is a usage
+  error that lists its cases.
+- `inprocess` has the configuration `vm-without-pre-claim-address`, a
+  vm-mode relay whose build interface holds no address before the claim.
+
 
 ## v0.2.1
 

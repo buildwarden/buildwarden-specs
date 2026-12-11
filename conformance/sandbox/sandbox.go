@@ -31,9 +31,13 @@ var limitedBroadcast = netip.MustParsePrefix("255.255.255.255/32")
 // Sandbox is the namespaces and links of one attachment's relay target.
 type Sandbox struct {
 	link Link
-	dir  string
-	ns   *os.File
-	book book[*Instance]
+	// guest says that the relay is a guest of a VM in the relay's
+	// namespace (the qemu launcher): the relay's ends of the links hold no
+	// address and are each bridged to a tap, the guest's NIC.
+	guest bool
+	dir   string
+	ns    *os.File
+	book  book[*Instance]
 }
 
 // New builds the sandbox for the relay target f: its build link, and the
@@ -46,10 +50,17 @@ func New(f target.File) (*Sandbox, error) {
 	if f.Launcher == "oci" && link.Kind != "ip" {
 		return nil, fmt.Errorf("%s: an oci relay's relay.link is \"ip\": the sandbox cannot hand a container one end of a socket pair", f.Path)
 	}
+	if f.Launcher == "qemu" && link.Kind != "ip" {
+		return nil, fmt.Errorf("%s: a qemu relay's relay.link is \"ip\": its build link is the guest's first NIC", f.Path)
+	}
 	if err := hostProbe().check(f.Launcher); err != nil {
 		return nil, err
 	}
-	return newSandbox(link)
+	s, err := newSandbox(link)
+	if s != nil {
+		s.guest = f.Launcher == "qemu"
+	}
+	return s, err
 }
 
 func hostProbe() Probe {
@@ -127,6 +138,8 @@ type Instance struct {
 	buildNS     *os.File
 	relayFrames *os.File
 	frames      net.Conn
+	// taps are a guest's NICs, each link's tap, in the order of GuestTaps.
+	taps []*os.File
 }
 
 // Reserve reserves an instance's slot of the address plan and its names.
@@ -147,6 +160,15 @@ func (in *Instance) Names() Names { return in.names }
 
 // Claim is the instance's claim endpoint.
 func (in *Instance) Claim() netip.AddrPort { return Claim(in.slot) }
+
+// Upstream is the instance's upstream link: the relay's address and the
+// harness's, each with the link's length. A guest is given them to
+// configure its upstream NIC with.
+func (in *Instance) Upstream() (relay, harness netip.Prefix) { return Upstream(in.slot) }
+
+// Taps are a guest's NICs, the build link's tap and the upstream link's,
+// open for its VM to inherit; none unless the sandbox's relay is a guest.
+func (in *Instance) Taps() []*os.File { return in.taps }
 
 // Build makes the instance's namespaces and links. With pid 0 the relay's
 // network namespace is a new one, which Start starts the relay in; otherwise
@@ -211,6 +233,9 @@ func (in *Instance) links() error {
 	if err := inNS(in.s.ns, func() error { return up(n.Upstream, harness) }); err != nil {
 		return fmt.Errorf("the upstream link %s, the harness's end: %w", n.Upstream, err)
 	}
+	if in.s.guest {
+		return in.bridges()
+	}
 	if err := inNS(in.relayNS, func() error {
 		if err := up(n.Upstream, relay); err != nil {
 			return err
@@ -218,6 +243,36 @@ func (in *Instance) links() error {
 		return addDefaultRoute(harness.Addr())
 	}); err != nil {
 		return fmt.Errorf("the upstream link %s, the relay's end: %w", n.Upstream, err)
+	}
+	return nil
+}
+
+// bridges gives a guest its NICs: in the relay's namespace, for each link in
+// turn, the build link's first, a tap and a bridge that holds it and the
+// relay's end of the link's veth. No address is put on either: the guest
+// holds the relay's.
+func (in *Instance) bridges() error {
+	ends := []string{in.names.Build, in.names.Upstream}
+	for i, end := range ends {
+		err := inNS(in.relayNS, func() error {
+			tap, err := openTap(GuestTaps[i])
+			if err != nil {
+				return fmt.Errorf("the tap %s: %w", GuestTaps[i], err)
+			}
+			in.taps = append(in.taps, tap)
+			if err := addBridge(GuestBridges[i]); err != nil {
+				return fmt.Errorf("the bridge %s: %w", GuestBridges[i], err)
+			}
+			for _, port := range []string{end, GuestTaps[i]} {
+				if err := setMaster(port, GuestBridges[i]); err != nil {
+					return fmt.Errorf("%s into the bridge %s: %w", port, GuestBridges[i], err)
+				}
+			}
+			return up(GuestBridges[i], netip.Prefix{}, end, GuestTaps[i])
+		})
+		if err != nil {
+			return fmt.Errorf("the guest's NIC on %s: %w", end, err)
+		}
 	}
 	return nil
 }
@@ -292,7 +347,7 @@ func (in *Instance) Close() error {
 			errs = append(errs, err)
 		}
 	}
-	for _, f := range []*os.File{in.relayFrames, in.buildNS, in.relayNS} {
+	for _, f := range append(in.taps, in.relayFrames, in.buildNS, in.relayNS) {
 		if f != nil {
 			errs = append(errs, f.Close())
 		}

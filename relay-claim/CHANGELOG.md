@@ -55,6 +55,15 @@ it will be released as.
   drops the `upstream_system_ca` cases. It needs the harness at
   `conformance/v0.3.0-dev.3`, whose target format declares
   `no_resolver_config`.
+- The case for a vm-mode claim without a `build_link` splits on what the
+  target declares of the relay's build interface before the claim: where
+  it holds an address, the claim is accepted, as before; where the target
+  declares `pre_claim_address = false`, it holds none, and the case expects
+  `400` and a body that starts `claim refused: ` (CLAIM-38), and then a
+  claim with the `build_link` accepted (CLAIM-48). CLAIM-38's text is
+  unchanged. The suite needs the harness's `conformance/v0.3.0`, whose
+  target format states it.
+
 
 ## v0.1.0
 

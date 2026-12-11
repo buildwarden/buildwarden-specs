@@ -28,6 +28,9 @@ func addDefaultRoute(netip.Addr) error          { return errNotLinux }
 func addLinkRoute(string, netip.Prefix) error   { return errNotLinux }
 func addLocalRoute(netip.Prefix) error          { return errNotLinux }
 func delLink(string) error                      { return errNotLinux }
+func addBridge(string) error                    { return errNotLinux }
+func setMaster(string, string) error            { return errNotLinux }
+func openTap(string) (*os.File, error)          { return nil, errNotLinux }
 
 // Reexec is nil off Linux, where no relay target runs.
 func Reexec(target.File, []string) *exec.Cmd { return nil }

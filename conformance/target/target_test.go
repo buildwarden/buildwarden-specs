@@ -56,6 +56,28 @@ mode = "vm"
 link = "ip"
 build_link = { prefix = "192.0.2.0/30", relay = "192.0.2.1", guest = "192.0.2.2" }
 `
+	relayQEMU = `
+role = "relay"
+os = ["linux"]
+launcher = "qemu"
+
+[qemu]
+binary = "qemu-system-x86_64"
+machine = "q35"
+kernel = "appliance/vmlinuz"
+initrd = "appliance/initramfs"
+memory_mib = 256
+append = "console=ttyS0 warden.nat_ip={upstream_addr} warden.nat_prefix={upstream_prefix} warden.nat_gw={upstream_gw} warden.claim_token={token}"
+ready = '^relay: listening'
+
+[relay]
+mode = "vm"
+link = "ip"
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+pre_claim_address = false
+no_resolver_config = true
+token_required = true
+`
 	releaseDir = `
 role = "release"
 
@@ -185,6 +207,43 @@ token_required = true
 			},
 		},
 		{
+			name: "a qemu relay",
+			text: relayQEMU,
+			want: Declared{
+				Role: "relay", Launcher: "qemu", Mode: "vm", Link: "ip",
+				BuildLink:        &BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"},
+				NoResolverConfig: true, ClaimToken: true, NoPreClaimAddress: true, FreshInstances: true,
+			},
+		},
+		{
+			name: "an exec relay whose build interface holds no address before the claim",
+			text: `role = "relay"
+os = ["linux"]
+launcher = "exec"
+[exec]
+argv = ["relay", "--mode=vm", "--claim-addr={claim}", "--build-if={build_if}"]
+[relay]
+mode = "vm"
+link = "ip"
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+pre_claim_address = false
+`,
+			want: Declared{
+				Role: "relay", Launcher: "exec", Mode: "vm", Link: "ip",
+				BuildLink:      &BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"},
+				ResolverConfig: true, NoClaimToken: true, NoPreClaimAddress: true, FreshInstances: true,
+			},
+		},
+		{
+			name: "a vm-mode relay that declares its pre-claim address",
+			text: relayExternal + "pre_claim_address = true\n",
+			want: Declared{
+				Role: "relay", Launcher: "external", Mode: "vm", Link: "ip",
+				BuildLink:  &BuildLink{Prefix: "192.0.2.0/30", Relay: "192.0.2.1", Guest: "192.0.2.2"},
+				ClaimToken: true,
+			},
+		},
+		{
 			name: "a release at a path",
 			text: releaseDir,
 			want: Declared{Role: "release", FreshInstances: true},
@@ -259,8 +318,8 @@ func TestParseErrors(t *testing.T) {
 		{name: "no os", text: strings.Replace(collectorDisk, `os = ["linux", "darwin", "windows"]`, "", 1), wantErr: "os is missing"},
 		{name: "an unknown os", text: strings.Replace(collectorDisk, `"darwin"`, `"plan9"`, 1), wantErr: `os "plan9" is not one this harness knows (linux, darwin, windows)`},
 		{name: "an os twice", text: strings.Replace(collectorDisk, `"darwin"`, `"linux"`, 1), wantErr: `os names "linux" twice`},
-		{name: "no launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, "", 1), wantErr: "launcher is missing; it is one of exec, oci, external"},
-		{name: "an unknown launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, `launcher = "vm-image"`, 1), wantErr: `launcher "vm-image" is not one this harness knows (exec, oci, external)`},
+		{name: "no launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, "", 1), wantErr: "launcher is missing; it is one of exec, oci, qemu, external"},
+		{name: "an unknown launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, `launcher = "vm-image"`, 1), wantErr: `launcher "vm-image" is not one this harness knows (exec, oci, qemu, external)`},
 		{name: "a launcher without its table", text: relayHost[:strings.Index(relayHost, "[exec]")] + relayHost[strings.Index(relayHost, "[relay]"):], wantErr: `launcher "exec" needs the table [exec]`},
 		{name: "another launcher's table", text: relayHost + "[oci]\nimage = \"x\"\n", wantErr: `the table [oci] is for launcher "oci", and this target's launcher is "exec"`},
 		{name: "a relay without [relay]", text: relayHost[:strings.Index(relayHost, "[relay]")], wantErr: "a relay target needs the table [relay]"},
@@ -280,6 +339,24 @@ func TestParseErrors(t *testing.T) {
 		{name: "a segment address outside the prefix", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\", guest = \"10.100.0.9\" }\n", wantErr: "relay.segment.guest 10.100.0.9 is not inside prefix 10.100.0.0/30"},
 		{name: "a segment without a guest", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\" }\n", wantErr: "relay.segment.guest is missing"},
 		{name: "a segment in vm mode", text: relayExternal + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\", guest = \"10.100.0.2\" }\n", wantErr: `relay.segment is a host-mode relay's, and this relay's mode is "vm"`},
+		{name: "pre_claim_address in host mode", text: relayHost + "pre_claim_address = false\n", wantErr: `relay.pre_claim_address is a vm-mode relay's, and this relay's mode is "host"`},
+		{name: "pre_claim_address with no build_link", text: strings.Replace(relayExternal, `build_link = { prefix = "192.0.2.0/30", relay = "192.0.2.1", guest = "192.0.2.2" }`, "address_by_launcher = true\npre_claim_address = false", 1), wantErr: "relay.pre_claim_address = false is for a relay on an \"ip\" link with a build_link"},
+		{name: "a qemu relay without [qemu]", text: relayQEMU[:strings.Index(relayQEMU, "[qemu]")] + relayQEMU[strings.Index(relayQEMU, "[relay]"):], wantErr: `launcher "qemu" needs the table [qemu]`},
+		{name: "a qemu relay without a machine", text: strings.Replace(relayQEMU, `machine = "q35"`, "", 1), wantErr: "qemu.machine is missing; every key of [qemu] is required, with no default"},
+		{name: "a qemu relay without a ready pattern", text: strings.Replace(relayQEMU, `ready = '^relay: listening'`, "", 1), wantErr: "qemu.ready is missing"},
+		{name: "a qemu relay without memory", text: strings.Replace(relayQEMU, "memory_mib = 256", "", 1), wantErr: "qemu.memory_mib is missing"},
+		{name: "a qemu relay with no memory", text: strings.Replace(relayQEMU, "memory_mib = 256", "memory_mib = 0", 1), wantErr: "qemu.memory_mib is missing"},
+		{name: "a qemu relay with an unknown key", text: strings.Replace(relayQEMU, "memory_mib = 256", "memory_mib = 256\ncpu = \"max\"", 1), wantErr: `key "qemu.cpu" is not one the target-file format names`},
+		{name: "a qemu relay given {claim}", text: strings.Replace(relayQEMU, "console=ttyS0", "console=ttyS0 claim={claim}", 1), wantErr: "qemu.append holds {claim}, which a qemu relay's init sets itself"},
+		{name: "a qemu relay given {build_if}", text: strings.Replace(relayQEMU, "console=ttyS0", "console=ttyS0 if={build_if}", 1), wantErr: "qemu.append holds {build_if}"},
+		{name: "a qemu relay given an unknown placeholder", text: strings.Replace(relayQEMU, "console=ttyS0", "console={tty}", 1), wantErr: "qemu.append: {tty} is not a placeholder here, which takes {token}, {upstream_addr}, {upstream_prefix}, {upstream_gw}"},
+		{name: "a qemu relay with a bad ready pattern", text: strings.Replace(relayQEMU, `'^relay: listening'`, `'(relay'`, 1), wantErr: `qemu.ready "(relay" is not a regular expression`},
+		{name: "a qemu binary with a placeholder", text: strings.Replace(relayQEMU, `"qemu-system-x86_64"`, `"{token}"`, 1), wantErr: "qemu.binary: {token} is not a placeholder here, which takes none"},
+		{name: "a qemu relay on frames", text: strings.Replace(strings.Replace(relayQEMU, `link = "ip"`, `link = "frames"`, 1), "pre_claim_address = false\n", "", 1), wantErr: `a qemu relay's relay.link is "ip"`},
+		{name: "a qemu relay with its address by the launcher", text: strings.Replace(strings.Replace(relayQEMU, `build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }`, "address_by_launcher = true", 1), "pre_claim_address = false\n", "", 1), wantErr: "a qemu relay needs relay.build_link"},
+		{name: "a qemu relay with a pre-claim address", text: strings.Replace(relayQEMU, "pre_claim_address = false\n", "", 1), wantErr: "a qemu relay declares relay.pre_claim_address = false"},
+		{name: "a qemu relay with a resolver configuration", text: strings.Replace(relayQEMU, "no_resolver_config = true\n", "", 1), wantErr: "a qemu relay declares relay.no_resolver_config = true"},
+		{name: "a qemu relay that requires a token it is not given", text: strings.Replace(relayQEMU, " warden.claim_token={token}", "", 1), wantErr: "qemu.append holds no {token}"},
 		{name: "no argv", text: strings.Replace(relayHost, `argv = ["relay", "-mode", "host", "-claim-addr", "{claim}"]`, "", 1), wantErr: "exec.argv is missing"},
 		{name: "a program that is a placeholder", text: strings.Replace(relayHost, `["relay",`, `["{claim}",`, 1), wantErr: "exec.argv: its first element is the program, a plain string"},
 		{name: "a program that is a group", text: strings.Replace(relayHost, `["relay",`, `[["relay", "{token}"],`, 1), wantErr: "exec.argv: its first element is the program, a plain string"},

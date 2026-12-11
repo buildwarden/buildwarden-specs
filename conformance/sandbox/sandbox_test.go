@@ -88,6 +88,10 @@ func TestBuildLink(t *testing.T) {
 			name: "ip with a build_link", r: target.Relay{Link: "ip", BuildLink: link("10.100.0.0/30", "10.100.0.1", "10.100.0.2")},
 			want: Link{Kind: "ip", Relay: PreClaim, Harness: netip.MustParsePrefix("10.100.0.2/30")},
 		},
+		{
+			name: "ip with no pre-claim address", r: target.Relay{Link: "ip", BuildLink: link("10.100.0.0/30", "10.100.0.1", "10.100.0.2"), PreClaimAddress: new(false)},
+			want: Link{Kind: "ip", Harness: netip.MustParsePrefix("10.100.0.2/30")},
+		},
 		{name: "ip by the launcher", r: target.Relay{Link: "ip", AddressByLauncher: true}, want: Link{Kind: "ip", Relay: LauncherRelay, Harness: LauncherHarness}},
 		{name: "frames by the launcher", r: target.Relay{Link: "frames", AddressByLauncher: true}, wantErr: "a relay on a frames link takes its address from the claim's build_link"},
 		{name: "in a documentation range", r: target.Relay{Link: "ip", BuildLink: link("192.0.2.0/30", "192.0.2.1", "192.0.2.2")}, wantErr: "relay.build_link 192.0.2.0/30 overlaps 192.0.2.0/24, which the sandbox uses"},
@@ -282,6 +286,9 @@ func TestProbe(t *testing.T) {
 		},
 		{name: "oci as a user", p: Probe{Euid: 1000, NetNS: ok}, launcher: "oci", wantErr: "the oci launcher needs root"},
 		{name: "oci in a user namespace", p: Probe{Euid: 0, InUserNS: true, NetNS: ok}, launcher: "oci", wantErr: "runs as uid 0 in a user namespace of its own"},
+		{name: "root, qemu", p: Probe{Euid: 0, NetNS: ok}, launcher: "qemu"},
+		{name: "qemu as a user", p: Probe{Euid: 1000, NetNS: ok}, launcher: "qemu", wantErr: "the qemu launcher needs root, since the harness makes the guest's taps and bridges"},
+		{name: "qemu in a user namespace", p: Probe{Euid: 0, InUserNS: true, NetNS: ok}, launcher: "qemu", wantErr: "runs as uid 0 in a user namespace of its own"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

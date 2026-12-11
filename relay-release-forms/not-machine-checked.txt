@@ -19,10 +19,10 @@ FORM-25 A requirement of the launcher's checks, which the suite does not run; th
 FORM-26 A requirement of the launcher reading a single-binary source, which the suite does not run.
 FORM-27 A requirement of the launcher, which the suite does not run.
 FORM-31 Where the relay's log goes is seen only over a whole run; the suite does not assert on a component's output beyond FORM-29's refusals.
-FORM-32 A requirement of a vm-mode environment, which the suite does not build.
+FORM-32 A requirement of a vm-mode environment, which the suite does not build; the relay suites run an appliance target with pre_claim_address = false, whose claim without a build_link relay-claim checks is refused (CLAIM-38).
 FORM-33 A requirement of the environment, which a launcher, a recipe or a shape gives; the suite starts the binary on its own host, whose random source it does not control, so an unseeded source cannot be arranged.
 FORM-34 A requirement of the environment, which the suite does not build; the harness's host clock is not set apart from UTC to test it.
-FORM-35 A requirement of the environment, which a launcher, a recipe or a shape gives; the suite's sandbox gives the host-mode frame socket, and the container and vm environments are not built by it.
+FORM-35 A requirement of the environment, which a launcher, a recipe or a shape gives; the suite's sandbox gives the host-mode frame socket, and the container and vm environments are not built by it; the relay suites run an appliance target with pre_claim_address = false, whose environment is the appliance's own.
 FORM-36 A requirement of a container or vm environment, which the suite does not build.
 FORM-37 A requirement of the environment, and of the relay's disk use over a build, which the suite does not build or observe.
 FORM-38 A requirement of the environment, which the suite does not build.

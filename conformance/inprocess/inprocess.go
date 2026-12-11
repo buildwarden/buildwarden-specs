@@ -100,6 +100,11 @@ const NoSegment = "host-without-segment"
 // (ContainerWithoutResolverConfig).
 const NoResolverConfig = "container-without-resolver-config"
 
+// NoPreClaimAddress is the name of the in-process configuration of a vm-mode
+// relay whose build interface holds no address before the claim
+// (VMWithoutPreClaimAddress).
+const NoPreClaimAddress = "vm-without-pre-claim-address"
+
 // Relay is an attachment of the harness's relay in mode. In host mode the
 // relay is started with Segment, which the attachment states.
 func Relay(mode string) (attach.Attachment, error) {
@@ -146,14 +151,29 @@ func ContainerWithoutResolverConfig() attach.Attachment {
 	return a
 }
 
+// VMWithoutPreClaimAddress is an attachment of the harness's relay in vm
+// mode whose build interface holds no address before the claim, as a VM's
+// init that brings it up unaddressed gives it, and which declares so: it
+// refuses a claim without a build_link (relay-claim CLAIM-38).
+func VMWithoutPreClaimAddress() attach.Attachment {
+	a := &relayAttachment{mode: relay.ModeVM, claim: memnet.New(), up: memnet.New(), build: memnet.New(), noPreClaim: true}
+	a.d = a.declared("ip")
+	a.d.BuildLink = &BuildLink
+	a.d.NoPreClaimAddress = true
+	return a
+}
+
 type relayAttachment struct {
 	mode string
 	// noResolvConf starts the relay with no resolver configuration.
 	noResolvConf bool
-	d            target.Declared
-	claim        *memnet.Net
-	up           *memnet.Net
-	build        *memnet.Net
+	// noPreClaim starts a vm-mode relay with no address on its build
+	// interface.
+	noPreClaim bool
+	d          target.Declared
+	claim      *memnet.Net
+	up         *memnet.Net
+	build      *memnet.Net
 }
 
 func (a *relayAttachment) declared(link string) target.Declared {
@@ -205,9 +225,11 @@ func (a *relayAttachment) Start(ctx context.Context, p attach.Params) (attach.In
 		}
 	case relay.ModeVM:
 		gc.Net = a.build.Host(VMInterface.Addr())
-		gc.Interface = []netip.Prefix{VMInterface}
 		gc.OtherAddresses, gc.OtherRoutes = VMOtherAddresses, VMOtherRoutes
-		own = append(own, VMInterface.Addr())
+		if !a.noPreClaim {
+			gc.Interface = []netip.Prefix{VMInterface}
+			own = append(own, VMInterface.Addr())
+		}
 	case relay.ModeContainer:
 		gc.Net = a.build.Host(ContainerRelay.Addr())
 		gc.Interface = []netip.Prefix{ContainerRelay}
@@ -284,7 +306,8 @@ type Configuration struct {
 // Configurations are the in-process configurations of role, in a fixed
 // order: for "relay" the three modes, host mode started with Segment,
 // then host mode without a segment (NoSegment), then container mode with no
-// resolver configuration (NoResolverConfig); for "collector" the eight
+// resolver configuration (NoResolverConfig), then vm mode with no address on
+// its build interface (NoPreClaimAddress); for "collector" the eight
 // forms; and for "release" the conforming fixture release. A module's go
 // test runs its suite against each, so that each case runs at least once
 // where it applies.
@@ -297,6 +320,7 @@ func Configurations(role string) []Configuration {
 		}
 		out = append(out, Configuration{Name: NoSegment, New: func() (attach.Attachment, error) { return HostWithoutSegment(), nil }})
 		out = append(out, Configuration{Name: NoResolverConfig, New: func() (attach.Attachment, error) { return ContainerWithoutResolverConfig(), nil }})
+		out = append(out, Configuration{Name: NoPreClaimAddress, New: func() (attach.Attachment, error) { return VMWithoutPreClaimAddress(), nil }})
 	case "collector":
 		forms := Forms()
 		names := make([]string, 0, len(forms))

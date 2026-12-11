@@ -94,7 +94,9 @@ These hold in every specification directory.
   carries them.
 - **The command.** `cmd/bw-conformance-<directory>` runs the suite.
   `run -target <file>` runs it against the component a target file describes
-  (below): the cases for the target's role, each reported as `pass`, `fail` or
+  (below), and `-case <name>`, repeatable, runs only the cases it names (a
+  name that is no case of the suite is a usage error): the cases for the
+  target's role, each reported as `pass`, `fail` or
   `n/a` (not applicable by what the target declares), with no skip and no
   retry; when the suite has no case for that role it says so and does not
   fail. Each case's line names its verdict, the specification and its
@@ -111,7 +113,8 @@ These hold in every specification directory.
 - **Target files.** A target file is TOML and describes one component under
   test: its `role` (`relay` or `collector`), the host operating systems it
   runs on (`os`), its `launcher` (`exec`, a program; `oci`, an image;
-  `external`, already running) with that launcher's table, and the attachment
+  `qemu`, a relay's VM image; `external`, already running) with that
+  launcher's table, and the attachment
   points of its role in `[relay]` or `[collector]`. A relay's release, the
   role `release`, is files and not a running component: its file has no
   `os`, no launcher and no launcher's table, only `[release]`, whose `source`
@@ -130,12 +133,15 @@ These hold in every specification directory.
   `[relay]` may declare `no_resolver_config`, a relay that reads no
   resolver configuration, and `token_required`, one that cannot start
   without the `{token}` its command line or env gives it. The package comment of `conformance/target` gives
-  the format key by key. This harness release runs a collector that claims
-  by `exec`, a relay by `exec` or `oci` in the Linux sandbox (below), and a
-  relay by `external`; a collector by `oci` and a collector that `listens`
-  are errors that say they are not built yet.
-- **The sandbox.** `conformance/sandbox` is where the `exec` and `oci`
-  launchers start each instance of a relay, on Linux only: network
+  the format key by key. A vm-mode relay's `[relay]` may declare
+  `pre_claim_address = false`, a build interface that holds no address
+  before the claim, which the sandbox then gives it. This harness release
+  runs a collector that claims by `exec`, a relay by `exec`, `oci` or
+  `qemu` in the Linux sandbox (below), and a relay by `external`; a
+  collector by `oci` and a collector that `listens` are errors that say
+  they are not built yet.
+- **The sandbox.** `conformance/sandbox` is where the `exec`, `oci` and
+  `qemu` launchers start each instance of a relay, on Linux only: network
   namespaces that are the relay's whole world, made by the harness over
   rtnetlink with no program run but the relay the target file names and, for
   `oci`, the container runtime it names. Every address of the documentation
@@ -150,11 +156,15 @@ These hold in every specification directory.
   resolver configuration bound over `/etc/resolv.conf` and a sysfs of its own
   network namespace on `/sys`; an `oci` relay is run with no network of the
   runtime's (`--network none`), the file mounted in, and is given the same
-  links in its container's namespace. Every link and container is named after
+  links in its container's namespace. A `qemu` relay's VM runs in the
+  relay's namespace, where each link's relay end holds no address and is
+  bridged to a tap, the guest's NIC, the build link's first; the guest
+  holds the relay's upstream address and serves its claim endpoint there.
+  Every link and container is named after
   the harness process and the instance and removed when the instance ends, so
   two runs share a host. Building it needs root or, for `exec`, unprivileged
   user namespaces, in which case the command re-runs itself in a user
-  namespace of its own; `oci` needs root. A sandbox that cannot be built is
+  namespace of its own; `oci` and `qemu` need root. A sandbox that cannot be built is
   an error that names what is missing, never a skip. The package comment
   gives the address plan.
 - **The harness's roles.** A case drives the component under test through

@@ -73,15 +73,17 @@ type Link struct {
 	// Kind is "frames" or "ip".
 	Kind string
 	// Relay is the address put on the relay's end of an "ip" link before
-	// it is claimed, and Harness the build environment's at the other end.
+	// it is claimed, none when it is not valid, and Harness the build
+	// environment's at the other end.
 	Relay, Harness netip.Prefix
 }
 
 // BuildLink is the build link a relay target gets: on "frames" a socket pair,
 // on "ip" a veth pair addressed from the target's build_link, with PreClaim
-// on the relay's end, or from LauncherRelay and LauncherHarness when the
-// launcher assigns the relay's address. A build link that meets the upstream
-// addresses is an error.
+// on the relay's end unless the target declares pre_claim_address = false,
+// or from LauncherRelay and LauncherHarness when the launcher assigns the
+// relay's address. A build link that meets the upstream addresses is an
+// error.
 func BuildLink(r *target.Relay) (Link, error) {
 	if r.Segment != nil {
 		if err := checkRange("relay.segment", r.Segment); err != nil {
@@ -103,7 +105,11 @@ func BuildLink(r *target.Relay) (Link, error) {
 		}
 		p := netip.MustParsePrefix(r.BuildLink.Prefix)
 		g := netip.MustParseAddr(r.BuildLink.Guest)
-		return Link{Kind: "ip", Relay: PreClaim, Harness: netip.PrefixFrom(g, p.Bits())}, nil
+		l := Link{Kind: "ip", Relay: PreClaim, Harness: netip.PrefixFrom(g, p.Bits())}
+		if !r.HasPreClaimAddress() {
+			l.Relay = netip.Prefix{}
+		}
+		return l, nil
 	}
 	return Link{}, fmt.Errorf("relay.link %q is none of frames, ip", r.Link)
 }
@@ -133,6 +139,18 @@ func checkRange(key string, b *target.BuildLink) error {
 	}
 	return nil
 }
+
+// GuestMACs are the MAC addresses of a guest's NICs, one per link in the
+// order the sandbox makes them: the build link's, then the upstream's.
+var GuestMACs = []string{"52:54:00:62:77:01", "52:54:00:62:77:02"}
+
+// GuestBridges and GuestTaps are the names, in a guest's relay namespace, of
+// the bridge and the tap of each link, in the same order: the namespace is
+// the instance's own, so they need not be unique to the harness process.
+var (
+	GuestBridges = []string{"bwbr0", "bwbr1"}
+	GuestTaps    = []string{"bwtap0", "bwtap1"}
+)
 
 // Names are the names of one instance's links and container: unique to the
 // harness process and the instance, and short enough for an interface name

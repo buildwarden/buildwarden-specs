@@ -52,6 +52,11 @@ func TestMain(m *testing.M) {
 			fmt.Fprint(os.Stdout, "127.0.0.1:4100\nsecond line\n")
 		case a == "not-an-endpoint":
 			fmt.Fprint(os.Stdout, "relay is ready\n")
+		case strings.HasPrefix(a, "console="):
+			// A serial console: the line in pieces, with a CR LF ending.
+			line := strings.TrimPrefix(a, "console=")
+			fmt.Fprint(os.Stdout, line[:len(line)/2])
+			fmt.Fprint(os.Stdout, line[len(line)/2:]+"\r\n")
 		}
 	}
 	os.Exit(0)

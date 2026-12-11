@@ -27,6 +27,16 @@
 // On a "frames" link the relay gets one end of a datagram socket pair as file
 // descriptor 3, and the harness keeps the other.
 //
+// A qemu relay is a guest of a VM that runs in the relay's namespace. There
+// the relay's end of each link holds no address and is a port of a bridge,
+// with a tap (GuestBridges, GuestTaps), the build link's first: the taps are
+// the guest's NICs (Taps), and the guest holds the relay's upstream address
+// (Upstream), which serves its claim endpoint. The namespace has no
+// default route of the sandbox's: the guest has its own.
+//
+// A target that declares pre_claim_address = false has no address put on
+// the relay's end of its build link: it holds none before the claim.
+//
 // The relay's interfaces are created in a fixed order, the build link's first
 // and the upstream's second, and their names sort the same way. A
 // container-mode relay that takes the first non-loopback IPv4 address it
@@ -47,9 +57,10 @@
 // links and namespaces are removed when it is closed, and the harness's
 // namespace when the sandbox is.
 //
-// Building it needs root (CAP_SYS_ADMIN and CAP_NET_ADMIN) or, for an exec
-// relay, unprivileged user namespaces, in which case the command re-runs
-// itself in a user namespace of its own (Reexec). A sandbox that cannot be
+// Building it needs root (CAP_SYS_ADMIN and CAP_NET_ADMIN), for oci and
+// qemu always, or, for an exec relay, unprivileged user namespaces, in
+// which case the command re-runs itself in a user namespace of its own
+// (Reexec). A sandbox that cannot be
 // built is an error that names what is missing, never a skip. On other
 // operating systems New is an error: the relay targets declare os linux.
 package sandbox

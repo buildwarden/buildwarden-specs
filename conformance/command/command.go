@@ -37,7 +37,7 @@ const (
 func Main(s spec.Spec, cases []runner.Case, args []string, stdout, stderr io.Writer) int {
 	name := "bw-conformance-" + s.Directory
 	usage := func() {
-		fmt.Fprintf(stderr, "usage:\n  %s run -target <file>\n  %s requirements [-check]\n  %s version\n", name, name, name)
+		fmt.Fprintf(stderr, "usage:\n  %s run -target <file> [-case <name>]...\n  %s requirements [-check]\n  %s version\n", name, name, name)
 	}
 	if len(args) == 0 {
 		usage()
@@ -105,9 +105,17 @@ func flags(fset *flag.FlagSet, args []string, stderr io.Writer) error {
 // has already said which.
 var errCasesFailed = errors.New("cases failed")
 
+// names is a repeatable flag's values.
+type names []string
+
+func (n *names) String() string     { return strings.Join(*n, ", ") }
+func (n *names) Set(v string) error { *n = append(*n, v); return nil }
+
 func run(s spec.Spec, cases []runner.Case, args []string, stdout, stderr io.Writer) error {
 	fset := flag.NewFlagSet("run", flag.ContinueOnError)
 	targetFile := fset.String("target", "", "the target file that describes the component under test")
+	var only names
+	fset.Var(&only, "case", "run only the case of this name; repeatable")
 	if err := flags(fset, args, stderr); err != nil {
 		return err
 	}
@@ -120,6 +128,9 @@ func run(s spec.Spec, cases []runner.Case, args []string, stdout, stderr io.Writ
 	}
 	if err := runner.Check(cases); err != nil {
 		return fmt.Errorf("the suite:\n%w", err)
+	}
+	if cases, err = selectCases(cases, only); err != nil {
+		return err
 	}
 	h, err := conformance.Version()
 	if err != nil {
@@ -154,6 +165,31 @@ func run(s spec.Spec, cases []runner.Case, args []string, stdout, stderr io.Writ
 		return errCasesFailed
 	}
 	return nil
+}
+
+// selectCases is the cases named by only, in the suite's order, or every
+// case when only names none. A name that is no case of the suite is a usage
+// error that lists the suite's cases.
+func selectCases(cases []runner.Case, only []string) ([]runner.Case, error) {
+	if len(only) == 0 {
+		return cases, nil
+	}
+	for _, n := range only {
+		if !slices.ContainsFunc(cases, func(c runner.Case) bool { return c.Name == n }) {
+			var list strings.Builder
+			for _, c := range cases {
+				fmt.Fprintf(&list, "\n  %s", c.Name)
+			}
+			return nil, usageError{fmt.Sprintf("-case %q is no case of this suite, whose cases are:%s", n, list.String())}
+		}
+	}
+	var out []runner.Case
+	for _, c := range cases {
+		if slices.Contains(only, c.Name) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 // reexec runs c, this command again in a user namespace of its own, with
