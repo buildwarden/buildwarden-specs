@@ -14,3 +14,15 @@ it will be released as.
   (FORM-35; `relay-claim` CLAIM-54). The fixture release's binary takes it
   in container mode. Released with the harness at
   `conformance/v0.3.0-dev.3`.
+- FORM-32 is amended: in vm mode the environment gives the build
+  interface up, and may leave it with no address when every claim of the
+  binary carries a `build_link` (`relay-claim` CLAIM-37 addresses it,
+  CLAIM-38 refuses a claim without one); otherwise it configures the
+  binary's pre-claim address and prefix. The gateway is gone from FORM-32
+  and from FORM-35's vm sentence: the relay is the build link's gateway.
+- The Conformance section: a release's binary meets FORM-28 to FORM-31 and
+  FORM-33, and a launcher's environment FORM-32 to FORM-38. FORM-32 is the
+  environment's.
+- G3 is deleted: the Go relay's VM init brings its build interface up
+  unaddressed and takes its upstream address by DHCP, which the amended
+  FORM-32 allows.

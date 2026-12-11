@@ -311,22 +311,30 @@ func checkLease(t *runner.T, l dhcp.Lease, link map[string]string) {
 	}
 }
 
-// vmNoLink claims a fresh vm-mode relay without a build_link: its build
-// interface has an address, so the claim is accepted. Only that acceptance
-// is checked. That the relay keeps that address, with its network as the
-// build link, and that it refuses the claim when the interface has none
-// (CLAIM-38) are not: no target declares the address its build interface
-// holds before the claim, or a way to start one with none.
+// vmNoLink claims a fresh vm-mode relay without a build_link. When its
+// build interface holds an address, the claim is accepted, and only that
+// acceptance is checked: that the relay keeps that address, with its
+// network as the build link, is not, since no target declares the address
+// its build interface holds before the claim. When the target declares that
+// the interface holds none (pre_claim_address = false), the claim is
+// refused, and the relay is then claimable with the build_link (CLAIM-48).
 var vmNoLink = runner.Case{
-	Name:    "a vm-mode relay claimed without a build_link accepts the claim",
-	Cites:   []string{"CLAIM-38"},
+	Name:    "a vm-mode relay claimed without a build_link accepts the claim, or refuses it when its build interface holds no address",
+	Cites:   []string{"CLAIM-38", "CLAIM-48"},
 	Role:    "relay",
 	Ends:    true,
 	Applies: inMode(relay.ModeVM),
 	Run: func(t *runner.T) {
 		r := startRelay(t, attach.Params{})
 		r.tunnel(collector.New(collector.Form{}, nil))
-		accepted(t, "a claim without build_link", r.send(r.base().with(claim{"build_link": remove})))
+		if !r.d.NoPreClaimAddress {
+			accepted(t, "a claim without build_link", r.send(r.base().with(claim{"build_link": remove})))
+			return
+		}
+		rep := r.send(r.base().with(claim{"build_link": remove}))
+		if refusal(t, "a claim without build_link to a relay whose build interface holds no address", rep, http.StatusBadRequest, "claim refused: ", false) {
+			accepted(t, "a claim with the build_link after the refusal", r.send(r.base()))
+		}
 	},
 }
 

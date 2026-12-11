@@ -61,6 +61,52 @@ func addVeth(name, peer string, peerNS *os.File) error {
 	return request(unix.RTM_NEWLINK, unix.NLM_F_CREATE|unix.NLM_F_EXCL, m)
 }
 
+// addBridge creates the bridge name.
+func addBridge(name string) error {
+	m := ifInfo(0, 0, 0)
+	m = append(m, attr(unix.IFLA_IFNAME, cstring(name))...)
+	m = append(m, attr(unix.IFLA_LINKINFO, attr(unix.IFLA_INFO_KIND, []byte("bridge")))...)
+	return request(unix.RTM_NEWLINK, unix.NLM_F_CREATE|unix.NLM_F_EXCL, m)
+}
+
+// setMaster makes the interface name a port of the bridge master.
+func setMaster(name, master string) error {
+	ifi, err := net.InterfaceByName(name)
+	if err != nil {
+		return err
+	}
+	br, err := net.InterfaceByName(master)
+	if err != nil {
+		return err
+	}
+	idx := make([]byte, 4)
+	binary.NativeEndian.PutUint32(idx, uint32(br.Index))
+	m := ifInfo(ifi.Index, 0, 0)
+	m = append(m, attr(unix.IFLA_MASTER, idx)...)
+	return request(unix.RTM_NEWLINK, 0, m)
+}
+
+// openTap creates the tap name, a NIC's frames with no packet information,
+// and returns the file that holds it: the tap is removed when every holder
+// of the file has closed it.
+func openTap(name string) (*os.File, error) {
+	fd, err := unix.Open("/dev/net/tun", unix.O_RDWR|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, fmt.Errorf("opening /dev/net/tun: %w", err)
+	}
+	ifr, err := unix.NewIfreq(name)
+	if err != nil {
+		_ = unix.Close(fd)
+		return nil, err
+	}
+	ifr.SetUint16(unix.IFF_TAP | unix.IFF_NO_PI)
+	if err := unix.IoctlIfreq(fd, unix.TUNSETIFF, ifr); err != nil {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("TUNSETIFF: %w", err)
+	}
+	return os.NewFile(uintptr(fd), "tap-"+name), nil
+}
+
 // addDefaultRoute adds the default route via gw.
 func addDefaultRoute(gw netip.Addr) error {
 	a := gw.As4()

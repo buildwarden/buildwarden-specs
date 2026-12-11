@@ -38,6 +38,10 @@ type Declared struct {
 	// file declares token_required cannot be, wherever its {token} is.
 	ClaimToken   bool
 	NoClaimToken bool
+	// NoPreClaimAddress says that a vm-mode relay's build interface holds
+	// no address before the claim (relay-claim CLAIM-38), as a file that
+	// declares pre_claim_address = false does.
+	NoPreClaimAddress bool
 
 	// Attachment, Forms, Capture and ReadBack are a collector's: see
 	// Collector. Capture says that the harness can choose its capture mode.
@@ -72,6 +76,11 @@ func (f File) Declared() Declared {
 	case "oci":
 		argv, env = f.OCI.Args, f.OCI.Env
 		d.FreshInstances = true
+	case "qemu":
+		// The kernel command line is one word to the placeholders: each
+		// is required.
+		argv = Argv{{Words: []string{f.QEMU.Append}}}
+		d.FreshInstances = true
 	case "external":
 		d.FreshInstances = len(f.External.Request) > 0
 	}
@@ -95,6 +104,7 @@ func (f File) Declared() Declared {
 	if r := f.Relay; r != nil {
 		d.Mode, d.Link, d.BuildLink, d.AddressByLauncher, d.Segment = r.Mode, r.Link, r.BuildLink, r.AddressByLauncher, r.Segment
 		d.NoResolverConfig = r.NoResolverConfig
+		d.NoPreClaimAddress = !r.HasPreClaimAddress()
 		if f.Launcher == "external" {
 			d.Address = f.External.Address
 			d.ClaimToken = f.External.Token != ""

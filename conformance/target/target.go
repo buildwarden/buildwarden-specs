@@ -9,7 +9,7 @@
 //
 //	role     = "relay" | "collector" | "release"     required
 //	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on (not for a release)
-//	launcher = "exec" | "oci" | "external"           required (not for a release)
+//	launcher = "exec" | "oci" | "qemu" | "external"  required (not for a release)
 //
 //	[exec]                                           launcher "exec": a program
 //	argv     = ["path", "--flag", "{placeholder}", ["--opt", "{script}"]]
@@ -21,6 +21,15 @@
 //	image    = "buildwarden-relay:conformance"
 //	args     = [...]                                 as exec's argv, after the image
 //	env      = { ... }
+//
+//	[qemu]                                           launcher "qemu": a relay's VM image, booted by qemu
+//	binary     = "qemu-system-x86_64"                the qemu program
+//	machine    = "q35"                               its -machine
+//	kernel     = "path/vmlinuz"                      direct kernel boot: the kernel
+//	initrd     = "path/initramfs"                    and its initramfs
+//	memory_mib = 256                                 the guest's memory
+//	append     = "console=ttyS0 key={token} ..."     the kernel command line
+//	ready      = "regular expression"                a console line that says the relay serves
 //
 //	[external]                                       launcher "external": already running
 //	claim    = "host:port"                           a relay: its claim endpoint, or
@@ -41,6 +50,7 @@
 //	prefix = "10.100.0.0/30"; relay = "10.100.0.1"; guest = "10.100.0.2"
 //	no_resolver_config = true                        optional: it reads no resolver configuration
 //	token_required = true                            optional, exec and oci: it cannot start without {token}
+//	pre_claim_address = false                        optional, vm mode: its build interface holds no address before the claim
 //
 //	[collector]                                      role "collector"
 //	attachment = "claims" | "listens"
@@ -65,6 +75,27 @@
 // A key the format does not name is an error, so a misspelt key is never
 // silently left out.
 //
+// A qemu target is a relay's VM image: a kernel and an initramfs that qemu
+// boots directly, in the relay's network namespace of the Linux sandbox,
+// with one virtio NIC per link, the build link's first. Every key of [qemu]
+// is required, with no default. A relative kernel or initrd is relative to
+// the file's directory, and binary as an exec program is. Its append holds
+// the placeholders {token}, {upstream_addr}, {upstream_prefix} and
+// {upstream_gw}: the claim token, and the guest's address, prefix length and
+// gateway on its upstream link, which the guest's init configures; {claim}
+// and {build_if} are refused, since the guest's init owns both. Its ready is
+// a regular expression (Go's syntax) that a line of the serial console
+// matches once the relay serves its claim endpoint. A qemu relay's link is
+// "ip", it has a build_link, it declares no_resolver_config, since the
+// harness gives a guest no resolver configuration, and pre_claim_address =
+// false, since the harness cannot address a guest's interface.
+//
+// pre_claim_address = false declares that a vm-mode relay's build
+// interface holds no address before the claim (relay-claim CLAIM-38): the
+// sandbox puts none on it, and a claim without a build_link is then
+// expected to be refused. Its default, true, is the address the sandbox
+// puts on an exec or oci relay's build interface.
+//
 // A relay target whose launcher is exec or oci is started in the Linux
 // sandbox (package sandbox), which chooses its claim endpoint: its command
 // line holds {claim}, outside an optional group or in a variable of its env;
@@ -88,6 +119,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -101,7 +133,7 @@ import (
 // it does.
 var (
 	Roles       = []string{"relay", "collector", "release"}
-	Launchers   = []string{"exec", "oci", "external"}
+	Launchers   = []string{"exec", "oci", "qemu", "external"}
 	OSes        = []string{"linux", "darwin", "windows"}
 	Modes       = []string{"host", "vm", "container"}
 	Links       = []string{"frames", "ip"}
@@ -120,6 +152,7 @@ type File struct {
 
 	Exec     *Exec     `toml:"exec"`
 	OCI      *OCI      `toml:"oci"`
+	QEMU     *QEMU     `toml:"qemu"`
 	External *External `toml:"external"`
 
 	Relay     *Relay     `toml:"relay"`
@@ -152,6 +185,23 @@ type OCI struct {
 	Image   string            `toml:"image"`
 	Args    Argv              `toml:"args"`
 	Env     map[string]string `toml:"env"`
+}
+
+// QEMU is the qemu launcher's table: a relay's VM image, a kernel and an
+// initramfs, booted directly by the qemu program it names. Every key is
+// required.
+type QEMU struct {
+	Binary    string `toml:"binary"`
+	Machine   string `toml:"machine"`
+	Kernel    string `toml:"kernel"`
+	Initrd    string `toml:"initrd"`
+	MemoryMiB int    `toml:"memory_mib"`
+	// Append is the kernel command line, with the placeholders of
+	// qemuPlaceholders.
+	Append string `toml:"append"`
+	// Ready is a regular expression that a line of the serial console
+	// matches once the relay serves its claim endpoint.
+	Ready string `toml:"ready"`
 }
 
 // External is the external launcher's table: a component that is already
@@ -202,7 +252,15 @@ type Relay struct {
 	// TokenRequired declares that the relay cannot be started without a
 	// claim token, which its command line or env gives as {token}.
 	TokenRequired bool `toml:"token_required"`
+	// PreClaimAddress, when it is given as false, declares that a vm-mode
+	// relay's build interface holds no address before the claim
+	// (relay-claim CLAIM-38). Absent, it is true.
+	PreClaimAddress *bool `toml:"pre_claim_address"`
 }
+
+// HasPreClaimAddress is what pre_claim_address declares, true when it is
+// absent.
+func (r *Relay) HasPreClaimAddress() bool { return r.PreClaimAddress == nil || *r.PreClaimAddress }
 
 // BuildLink is a claim's build_link: the segment's network and the relay's
 // and the build environment's addresses on it.
@@ -320,7 +378,7 @@ func (f File) check() error {
 	if err := oneOf("launcher", f.Launcher, Launchers); err != nil {
 		return err
 	}
-	tables := map[string]bool{"exec": f.Exec != nil, "oci": f.OCI != nil, "external": f.External != nil}
+	tables := map[string]bool{"exec": f.Exec != nil, "oci": f.OCI != nil, "qemu": f.QEMU != nil, "external": f.External != nil}
 	for _, l := range Launchers {
 		switch {
 		case l == f.Launcher && !tables[l]:
@@ -349,7 +407,7 @@ func (f File) checkRelease() error {
 	switch {
 	case len(f.OS) > 0:
 		return errors.New("a release target has no os: it is files, and the harness starts its binary for this host itself")
-	case f.Launcher != "" || f.Exec != nil || f.OCI != nil || f.External != nil:
+	case f.Launcher != "" || f.Exec != nil || f.OCI != nil || f.QEMU != nil || f.External != nil:
 		return errors.New("a release target has no launcher and no launcher's table: the harness starts the release's binary on its launch interface itself")
 	case f.Relay != nil || f.Collector != nil:
 		return errors.New("the tables [relay] and [collector] are for a running component, and this target's role is release")
@@ -387,6 +445,14 @@ func (f File) checkRelay() error {
 			return err
 		}
 	}
+	if !r.HasPreClaimAddress() {
+		switch {
+		case r.Mode != "vm":
+			return fmt.Errorf("relay.pre_claim_address is a vm-mode relay's, and this relay's mode is %q", r.Mode)
+		case r.Link != "ip" || r.BuildLink == nil:
+			return errors.New("relay.pre_claim_address = false is for a relay on an \"ip\" link with a build_link, the build interface that a claim with one addresses")
+		}
+	}
 	if r.Segment != nil {
 		if r.Mode != "host" {
 			return fmt.Errorf("relay.segment is a host-mode relay's, and this relay's mode is %q", r.Mode)
@@ -409,6 +475,8 @@ func (f File) checkRelay() error {
 			return err
 		}
 		return f.checkRelayStart(f.OCI.Args, f.OCI.Env)
+	case "qemu":
+		return f.checkQEMU()
 	}
 	if r.TokenRequired {
 		return errors.New("relay.token_required is for a relay the harness starts, with {token} in its command line or env; an external relay's token is external.token")
@@ -467,6 +535,50 @@ func (f File) checkRelayStart(argv Argv, env map[string]string) error {
 	}
 	if f.Relay.TokenRequired && !slices.Contains(names, "token") {
 		return errors.New("relay.token_required is declared, and the command line and env hold no {token} to give the relay its claim token")
+	}
+	return nil
+}
+
+// checkQEMU checks a qemu relay: its table, every key given, and what its
+// [relay] must declare of a guest the harness boots.
+func (f File) checkQEMU() error {
+	q, r := f.QEMU, f.Relay
+	for _, k := range []struct{ key, v string }{
+		{"binary", q.Binary}, {"machine", q.Machine}, {"kernel", q.Kernel},
+		{"initrd", q.Initrd}, {"append", q.Append}, {"ready", q.Ready},
+	} {
+		if k.v == "" {
+			return fmt.Errorf("qemu.%s is missing; every key of [qemu] is required, with no default", k.key)
+		}
+	}
+	if q.MemoryMiB <= 0 {
+		return errors.New("qemu.memory_mib is missing; every key of [qemu] is required, with no default: the guest's memory in MiB, above 0")
+	}
+	if err := checkText("qemu.binary", q.Binary, nil); err != nil {
+		return err
+	}
+	for _, n := range placeholderNames(q.Append) {
+		if n == "claim" || n == "build_if" {
+			return fmt.Errorf("qemu.append holds {%s}, which a qemu relay's init sets itself: the claim endpoint is at {upstream_addr}, port %d, and the build interface is the guest's first NIC", n, 8301)
+		}
+	}
+	if err := checkText("qemu.append", q.Append, qemuPlaceholders); err != nil {
+		return err
+	}
+	if _, err := regexp.Compile(q.Ready); err != nil {
+		return fmt.Errorf("qemu.ready %q is not a regular expression: %w", q.Ready, err)
+	}
+	switch {
+	case r.Link != "ip":
+		return errors.New("a qemu relay's relay.link is \"ip\": its build link is the guest's first NIC")
+	case r.BuildLink == nil:
+		return errors.New("a qemu relay needs relay.build_link: the harness cannot assign a guest's address, so address_by_launcher is not one it can have")
+	case r.HasPreClaimAddress():
+		return errors.New("a qemu relay declares relay.pre_claim_address = false: the harness cannot put an address on a guest's interface")
+	case !r.NoResolverConfig:
+		return errors.New("a qemu relay declares relay.no_resolver_config = true: the harness gives a guest no resolver configuration")
+	case r.TokenRequired && !slices.Contains(placeholderNames(q.Append), "token"):
+		return errors.New("relay.token_required is declared, and qemu.append holds no {token} to give the relay its claim token")
 	}
 	return nil
 }
