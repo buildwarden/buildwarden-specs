@@ -18,13 +18,14 @@ const (
 	modeContainer = "container"
 )
 
-// withBuildLink is the Applies of a case for a relay that refuses the
-// addresses of its build link: one in vm mode or host mode, whose claim
-// carries the build_link the target declares.
+// withBuildLink is the Applies of a case for a relay with a build link: one
+// in vm mode or host mode, whose claim carries the build_link the target
+// declares. It refuses the addresses of that link (GUEST-46) and serves on
+// it alone (GUEST-57).
 func withBuildLink(d target.Declared) string {
 	switch {
 	case d.Mode == modeContainer:
-		return "a container-mode relay refuses no address itself"
+		return "a container-mode relay has no build link: what it may reach, and what reaches it from its other networks, is the driver's"
 	case d.BuildLink == nil:
 		return "the target declares no build_link for its claim"
 	}

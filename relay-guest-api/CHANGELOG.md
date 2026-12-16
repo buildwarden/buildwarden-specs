@@ -17,6 +17,14 @@ it will be released as.
   nothing more, answering every request it would record `503 ledger
   unavailable`, unrecorded, while its unrecorded endpoints, the
   completion and DNS go on. The second clause has no case yet.
+- GUEST-57: a relay with a build link (vm mode, and host mode) serves DNS,
+  the proxy, interception and the control plane on the build link alone:
+  on a kernel interface bound to the relay's address and to no address of
+  another interface. That nothing reaches the relay's address over another
+  interface is the driver's. GUEST-2's note says the Go relay binds them at
+  the relay's address in vm mode. New case: none of them answers at the
+  claim endpoint's address, where another build's relay on a shared
+  network could reach it.
 - New cases: the relay's upstream TLS negotiates X25519MLKEM768 with an
   origin that prefers it; and with `upstream_ca_certs` `null` a request
   inside TLS is answered `502` and recorded, no TLS handshake reaches the
