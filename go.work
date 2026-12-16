@@ -5,6 +5,7 @@ use (
 	./collector-inputs
 	./collector-outputs
 	./conformance
+	./driver-registry
 	./executor-initialize
 	./relay-claim
 	./relay-guest-api

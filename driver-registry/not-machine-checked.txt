@@ -1,0 +1,47 @@
+# The requirements of driver-registry/v1.md that no case checks, one to a line: the
+# identifier, a space and the reason (see the README's conventions). The
+# specification has no suite yet, so every requirement is listed here.
+REG-1 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-2 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-3 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-4 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-5 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-6 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-7 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-8 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-9 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-10 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-11 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-12 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-13 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-14 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-15 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-16 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-17 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-18 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-19 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-20 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-21 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-22 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-23 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-24 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-25 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-26 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-27 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-28 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-29 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-30 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-31 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-32 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-33 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-34 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-35 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-36 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-37 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-38 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-39 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-40 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-41 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-42 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.
+REG-43 A registry's requirement: its suite is a check of a directory of files, which the harness has no role for yet; buildwarden/buildwarden-registry holds its own files to it with cmd/registry check.
+REG-44 A client's requirement: no client exists yet (R1 of the document), and its cases are for the item of the driver-registry design that builds one.

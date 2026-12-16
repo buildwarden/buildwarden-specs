@@ -26,8 +26,9 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 | 3, the relay's guest API | [`relay-guest-api`](relay-guest-api/v1.md) | `GUEST` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/relay-guest-api/v0.1.0) |
 | 5, the executor's `initialize` | [`executor-initialize`](executor-initialize/v1.md) | `INIT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/executor-initialize/v0.1.0) |
 | 6, the bootstrap config | [`bootstrap-config`](bootstrap-config/v1.md) | `BOOTCFG` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/bootstrap-config/v0.1.0) |
+| The driver registry | [`driver-registry`](driver-registry/v1.md) | `REG` | not yet released |
 
-`conformance/` is not a specification: it is the harness the six suites share,
+`conformance/` is not a specification: it is the harness the suites share,
 a Go module released under its own tags `conformance/vX.Y.Z`, with no
 requirements and no binaries of its own.
 
@@ -83,6 +84,8 @@ These hold in every specification directory.
   `executor-initialize` has no suite yet: its cases are for the item that
   changes the executor's `initialize`, and every one of its requirements is
   on its list.
+  `driver-registry` has none either: a registry is a directory of files, a
+  role the harness does not have yet, and no client exists.
 - **The directory's package.** The Go package at the root of each directory
   embeds the document with its schemas and OpenAPI descriptions (`v1*`), the
   `CHANGELOG.md` and the list, so that a command built with `go install`
