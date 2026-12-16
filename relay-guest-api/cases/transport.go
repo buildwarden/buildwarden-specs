@@ -3,7 +3,9 @@ package cases
 import (
 	"context"
 	"crypto/x509"
+	"net"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/miekg/dns"
@@ -78,6 +80,75 @@ var interfacePorts = runner.Case{
 			t.Errorf("an HTTP request to %s:8300 was not answered: %v", relay, err)
 		}
 	},
+}
+
+// buildLinkOnly: a relay with a build link serves none of its services
+// outside it. The harness, on the claim side, stands in for another build's
+// relay that tunnels its build's requests onto the network the two relays
+// share, to an address of this relay's there that it can guess or predict:
+// the claim endpoint's. Once the relay has been claimed and its build side
+// answers GET /health (D19), the case opens TCP to ports 53, 80, 443 and
+// 8300 there and sends a DNS query over UDP to port 53, and passes when no
+// connection is accepted (refused, or not accepted within quiet) and no
+// reply comes within quiet. That nothing reaches the relay's build address
+// over another interface is the driver's, which the case cannot test.
+var buildLinkOnly = runner.Case{
+	Name:    "a relay with a build link serves DNS, the proxy, interception and the control plane on the build link alone, and none of them at its claim endpoint's address",
+	Cites:   []string{"GUEST-57"},
+	Role:    "relay",
+	Ends:    true,
+	Applies: withBuildLink,
+	Run: func(t *runner.T) {
+		r := startRelay(t)
+		r.claim()
+		r.build(nil)
+		host, _, err := net.SplitHostPort(r.in.Claim().Address)
+		if err != nil {
+			t.Fatalf("the claim endpoint %q: %v", r.in.Claim().Address, err)
+		}
+		n := t.Network(attach.Claim)
+		ctx := t.Context()
+		var answered []string
+		for _, port := range []string{"53", "80", "443", "8300"} {
+			dctx, cancel := context.WithTimeout(ctx, quiet)
+			c, err := n.Dial(dctx, "tcp", net.JoinHostPort(host, port))
+			cancel()
+			if err == nil {
+				_ = c.Close()
+				answered = append(answered, "TCP "+port)
+			}
+		}
+		if dnsAnswers(ctx, n, net.JoinHostPort(host, "53")) {
+			answered = append(answered, "UDP 53 (DNS)")
+		}
+		if len(answered) > 0 {
+			t.Errorf("at its claim endpoint's address %s, outside its build link, the relay answered on %s", host, strings.Join(answered, ", "))
+		}
+	},
+}
+
+// dnsAnswers sends one DNS query over UDP to address from n and says
+// whether any reply came within quiet. An error, an ICMP port unreachable
+// among them, is no reply.
+func dnsAnswers(ctx context.Context, n attach.Network, address string) bool {
+	ctx, cancel := context.WithTimeout(ctx, quiet)
+	defer cancel()
+	c, err := n.Dial(ctx, "udp", address)
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(quiet))
+	b, err := question("artifacts", dns.TypeA, 0x5701).Pack()
+	if err != nil {
+		return false
+	}
+	if _, err := c.Write(b); err != nil {
+		return false
+	}
+	buf := make([]byte, 512)
+	_, err = c.Read(buf)
+	return err == nil
 }
 
 // beforeClaim: before the claim nothing on the build link is answered: a

@@ -12,6 +12,7 @@ import "github.com/buildwarden/buildwarden-specs/conformance/runner"
 var Cases = []runner.Case{
 	ownAddress,
 	interfacePorts,
+	buildLinkOnly,
 	beforeClaim,
 	arpAnswered,
 	macLearned,
