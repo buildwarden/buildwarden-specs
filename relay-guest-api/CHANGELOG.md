@@ -25,6 +25,24 @@ it will be released as.
   the relay's address in vm mode. New case: none of them answers at the
   claim endpoint's address, where another build's relay on a shared
   network could reach it.
+- GUEST-58 to GUEST-60: the relay serves its certificate authority's
+  certificate in the formats in common use, as truststore paths
+  `/ca.<format>` of `artifacts`: `GET /ca.jks`, a JKS keystore
+  (`application/x-java-keystore`) byte for byte as `executor-initialize`
+  INIT-27's, and `GET /ca.p12`, a PKCS #12 store (`application/x-pkcs12`)
+  with one unencrypted trusted-certificate entry under the alias `warden`
+  and an HMAC-SHA256 MAC under `changeit`, salted from the certificate. Both
+  are the same bytes for the same certificate, and neither is recorded
+  (GUEST-50). They are served for `GET` alone and reserve no name: a `POST`
+  to either is an upload (GUEST-30, GUEST-31, GUEST-32), and GUEST-46's
+  unrecorded endpoints name them. The Versioning paragraph no longer
+  promises a version query with them. The Go relay serves neither (Known
+  divergences, G1). New cases: each truststore served on port 80 and
+  inside TLS, read and held to the bytes the document states, not
+  recorded; a `POST` to each stored as an artifact while its `GET` still
+  serves the truststore; a `/ca.<format>` that no requirement gives, and a
+  truststore path by `PUT` or `DELETE`, answered `404`; and neither served
+  on the control plane.
 - New cases: the relay's upstream TLS negotiates X25519MLKEM768 with an
   origin that prefers it; and with `upstream_ca_certs` `null` a request
   inside TLS is answered `502` and recorded, no TLS handshake reaches the

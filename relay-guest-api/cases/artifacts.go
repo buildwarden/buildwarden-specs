@@ -572,8 +572,8 @@ var fixedNotUploads = runner.Case{
 }
 
 // notFound: every other request for artifacts, one that is not a POST to a
-// path that is not fixed, is answered 404; http://artifacts/health is not a
-// path of it (D12).
+// path that is not fixed nor a GET of a truststore path, is answered 404;
+// http://artifacts/health is not a path of it (D12).
 var notFound = runner.Case{
 	Name:  "any other request for artifacts is answered 404, /health among them",
 	Cites: []string{"GUEST-32"},
@@ -584,6 +584,9 @@ var notFound = runner.Case{
 		for _, c := range []struct{ method, target string }{
 			{http.MethodGet, "/nothing"}, {http.MethodGet, "/dir/out.bin"}, {http.MethodGet, "/health"},
 			{http.MethodGet, "/"}, {http.MethodPut, "/out.bin"}, {http.MethodDelete, "/out.bin"},
+			// A /ca.<format> that no requirement gives a format, and a
+			// truststore path by any method but GET and POST (GUEST-58).
+			{http.MethodGet, "/ca.der"}, {http.MethodPut, "/ca.jks"}, {http.MethodDelete, "/ca.p12"},
 		} {
 			rep := w.send(80, "", request(c.method, c.target, "artifacts", nil))
 			refused(t, c.method+" http://artifacts"+c.target, rep, http.StatusNotFound, "")
