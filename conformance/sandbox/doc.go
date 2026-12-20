@@ -62,5 +62,7 @@
 // which case the command re-runs itself in a user namespace of its own
 // (Reexec). A sandbox that cannot be
 // built is an error that names what is missing, never a skip. On other
-// operating systems New is an error: the relay targets declare os linux.
+// operating systems New is an error. On darwin package launch starts an
+// exec relay on a frames link as a process of the host instead, and refuses
+// every other relay a launcher starts.
 package sandbox

@@ -8,7 +8,9 @@
 // 198.51.100.0/24 and 203.0.113.0/24 (RFC 5737), because a host-mode relay
 // refuses to dial loopback, private and link-local addresses. They listen
 // on the attach.Network they are given: the in-memory network in a module's
-// own tests, and the sandbox's upstream network under a launcher.
+// own tests, and under a launcher the sandbox's upstream network or, on
+// darwin, the host's own, where each of HostAddresses is an alias of
+// loopback.
 package upstream
 
 import (
@@ -26,6 +28,23 @@ var DocumentationRanges = []netip.Prefix{
 	netip.MustParsePrefix("192.0.2.0/24"),
 	netip.MustParsePrefix("198.51.100.0/24"),
 	netip.MustParsePrefix("203.0.113.0/24"),
+}
+
+// HostAddresses is every host address of the documentation ranges, .1 to
+// .254 of each, in order. On darwin, which has no sandbox to make the
+// ranges local, each is an alias of the loopback interface that the test
+// machine's provisioning adds (the README's "On darwin"), and the exec
+// launcher refuses to start a relay while one is missing.
+func HostAddresses() []netip.Addr {
+	var out []netip.Addr
+	for _, p := range DocumentationRanges {
+		a := p.Addr().Next()
+		for p.Contains(a.Next()) {
+			out = append(out, a)
+			a = a.Next()
+		}
+	}
+	return out
 }
 
 // CheckAddress is an error unless a is an IPv4 address in the documentation

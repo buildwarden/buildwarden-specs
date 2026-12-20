@@ -7,6 +7,17 @@ line of `go.work` to it.
 
 ## v0.3.0
 
+- On darwin, the `exec` launcher starts a relay on a `frames` link as a
+  process of the host, with no sandbox: its end of a datagram socket pair
+  as its file descriptor 3, its claim endpoint on a free port of
+  `127.0.0.1`, and the host's own network as its upstream, the harness at
+  `203.0.113.10`. The harness runs unprivileged and adds no address: each
+  of `upstream.HostAddresses`, every host address of the documentation
+  ranges, must be an alias of `lo0` that the test machine's provisioning
+  adds (the README gives the command and a launchd job), and a missing one
+  is an error that names it. Any other relay that a launcher starts is an
+  error on darwin: `<file>: on darwin the exec launcher starts a relay on a
+  frames link only`.
 - A relay's release is a role of the target format: `role = "release"`,
   with the table `[release]` whose `source` is the release's base location
   or its manifest, an `https` URL or a path, and no `os`, launcher or

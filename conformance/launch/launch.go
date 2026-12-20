@@ -6,8 +6,12 @@
 // runs as a process of this host; the exec and oci launchers for a relay,
 // which start each instance in the Linux sandbox (package sandbox), an exec
 // relay as a process and an oci relay as a container of the runtime the file
-// names; the qemu launcher for a relay's VM image, which boots each instance
-// as a VM in the sandbox's relay namespace; the external launcher for a
+// names; on darwin, which has no sandbox, the exec launcher for a relay on
+// a frames link alone, which starts each instance as a process of this host
+// (an alias of loopback holding each upstream address), any other relay a
+// launcher starts being an error there; the qemu launcher for a relay's VM
+// image, which boots each instance as a VM in the sandbox's relay
+// namespace; the external launcher for a
 // relay; and, for a relay's release,
 // which is files and not a running component, an attachment that reads its
 // source and starts its binary for this host in the sandbox. A collector by
@@ -26,6 +30,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +53,9 @@ const (
 	LogLimit = 1 << 20
 )
 
+// hostOS is the operating system the launchers start components on.
+var hostOS = runtime.GOOS
+
 // ErrNotBuilt is wrapped by the error for a target whose launcher or
 // attachment this harness does not build yet.
 var ErrNotBuilt = errors.New("not built by this harness yet")
@@ -57,6 +65,8 @@ func Attach(f target.File) (attach.Attachment, error) {
 	switch {
 	case f.Role == "release":
 		return NewRelease(f.Path, f.Release.Source, filepath.Dir(f.Path), true)
+	case f.Role == "relay" && f.Launcher != "external" && hostOS == "darwin":
+		return onDarwin(f, interfaceAddrs)
 	case f.Launcher == "qemu":
 		return newQEMURelay(f)
 	case f.Role == "relay" && f.Launcher != "external":

@@ -18,7 +18,6 @@ import (
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
 	"github.com/buildwarden/buildwarden-specs/conformance/release"
-	"github.com/buildwarden/buildwarden-specs/conformance/sandbox"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
@@ -192,27 +191,11 @@ func (a *releaseAttachment) startLoopback(ctx context.Context, bin string) (atta
 		return nil, nil, err
 	}
 	p.endpoint = attach.Endpoint{Address: claim, Token: token}
-	n := attach.Host(netip.MustParseAddr("127.0.0.1"))
-	deadline := time.Now().Add(sandbox.StartLimit)
-	for {
-		c, err := n.Dial(ctx, "tcp", claim)
-		if err == nil {
-			_ = c.Close()
-			return p, n, nil
-		}
-		select {
-		case <-p.done:
-			return nil, nil, fmt.Errorf("%s: the binary exited before it served its claim endpoint (%s)\nits output:\n%s", a.name, p.Exit(), p.Log())
-		case <-ctx.Done():
-			_ = p.Stop()
-			return nil, nil, ctx.Err()
-		case <-time.After(50 * time.Millisecond):
-		}
-		if time.Now().After(deadline) {
-			_ = p.Stop()
-			return nil, nil, fmt.Errorf("%s: the binary did not serve its claim endpoint %s within %s\nits output:\n%s", a.name, claim, sandbox.StartLimit, p.Log())
-		}
+	if err := awaitClaim(ctx, p, claim); err != nil {
+		_ = p.Stop()
+		return nil, nil, fmt.Errorf("%s: %w\nits output:\n%s", a.name, err, p.Log())
 	}
+	return p, attach.Host(netip.MustParseAddr("127.0.0.1")), nil
 }
 
 func (a *releaseAttachment) RunHost(ctx context.Context, name, omit string) (int, []byte, error) {

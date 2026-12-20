@@ -137,9 +137,11 @@ These hold in every specification directory.
   `pre_claim_address = false`, a build interface that holds no address
   before the claim, which the sandbox then gives it. This harness release
   runs a collector that claims by `exec`, a relay by `exec`, `oci` or
-  `qemu` in the Linux sandbox (below), and a relay by `external`; a
-  collector by `oci` and a collector that `listens` are errors that say
-  they are not built yet.
+  `qemu` in the Linux sandbox (below), on darwin a relay by `exec` on a
+  `frames` link as a process of the host (below), and a relay by
+  `external`; a collector by `oci` and a collector that `listens` are
+  errors that say they are not built yet, and on darwin so is any other
+  relay that a launcher starts.
 - **The sandbox.** `conformance/sandbox` is where the `exec`, `oci` and
   `qemu` launchers start each instance of a relay, on Linux only: network
   namespaces that are the relay's whole world, made by the harness over
@@ -167,6 +169,47 @@ These hold in every specification directory.
   namespace of its own; `oci` and `qemu` need root. A sandbox that cannot be built is
   an error that names what is missing, never a skip. The package comment
   gives the address plan.
+- **On darwin**, which has no sandbox, the `exec` launcher starts a relay
+  on a `frames` link, and no other, as a process of the host: its end of a
+  datagram socket pair as its file descriptor 3, its claim endpoint
+  (`{claim}`) on a free port of `127.0.0.1`, and the host's own network as
+  its upstream, the harness's address there `203.0.113.10`. Any other relay
+  target that a launcher starts is an error there: `<file>: on darwin the
+  exec launcher starts a relay on a frames link only`. The harness runs
+  unprivileged and adds no address: every host address of the
+  documentation ranges, `.1` to `.254` of `192.0.2.0/24`, `198.51.100.0/24`
+  and `203.0.113.0/24` (`upstream.HostAddresses`), must be an alias of
+  `lo0`, which the test machine's provisioning adds, and a missing one is
+  an error that names it and this command. This is test setup only: no
+  BuildWarden user adds an alias for host mode. Root adds them with
+
+  ```sh
+  for net in 192.0.2 198.51.100 203.0.113; do for i in $(seq 1 254); do ifconfig lo0 alias "$net.$i" 255.255.255.255; done; done
+  ```
+
+  and, since aliases do not survive a reboot, again at each boot by a
+  launchd job, `/Library/LaunchDaemons/com.buildwarden.conformance-aliases.plist`:
+
+  ```xml
+  <?xml version="1.0" encoding="UTF-8"?>
+  <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+  <plist version="1.0">
+  <dict>
+    <key>Label</key><string>com.buildwarden.conformance-aliases</string>
+    <key>RunAtLoad</key><true/>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/bin/sh</string>
+      <string>-c</string>
+      <string>for net in 192.0.2 198.51.100 203.0.113; do for i in $(seq 1 254); do ifconfig lo0 alias "$net.$i" 255.255.255.255; done; done</string>
+    </array>
+  </dict>
+  </plist>
+  ```
+
+  installed once with `sudo launchctl bootstrap system <that file>`. A
+  test of `conformance/launch` holds the command here to the addresses the
+  harness checks for.
 - **The harness's roles.** A case drives the component under test through
   the harness's models of the roles around it, each a package of
   `conformance/`, written from the documents and sharing no code with the
