@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/buildwarden/buildwarden-specs/conformance/truststore"
 )
 
 // The fixed paths of artifacts (relay-guest-api, The reserved host
@@ -22,6 +24,18 @@ var fixedPaths = map[string]string{
 	"/ca.crl":       http.MethodGet,
 	"/build-script": http.MethodGet,
 	"/bootstrap":    http.MethodGet,
+}
+
+// truststores are the truststore paths of artifacts (GUEST-58), served for
+// GET alone: they reserve no name, so a POST to one is an upload like any
+// other (GUEST-27, GUEST-31), and any other method is answered 404
+// (GUEST-32).
+var truststores = map[string]struct {
+	ctype string
+	body  func(*CA) []byte
+}{
+	truststore.JKSPath:    {truststore.JKSMediaType, func(c *CA) []byte { return c.JKS }},
+	truststore.PKCS12Path: {truststore.PKCS12MediaType, func(c *CA) []byte { return c.PKCS12 }},
 }
 
 // serveArtifacts serves the reserved host artifacts. The path is the
@@ -54,6 +68,10 @@ func (g *Guest) serveArtifacts(req *http.Request, scheme string) response {
 			// answer of the collector (BOOTCFG-3).
 			return g.serveInput(req, scheme, s.Bootstrap, "application/json", "no bootstrap config")
 		}
+	}
+	if ts, ok := truststores[path]; ok && req.Method == http.MethodGet {
+		// Not recorded: the relay's own trust material (GUEST-50).
+		return own(req, http.StatusOK, ts.ctype, ts.body(s.CA()))
 	}
 	if req.Method != http.MethodPost {
 		return refusalOf(req, http.StatusNotFound, "not found")

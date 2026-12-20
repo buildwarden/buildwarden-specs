@@ -13,6 +13,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/buildwarden/buildwarden-specs/conformance/truststore"
 )
 
 // CRLURL is the CRL distribution point every leaf names (GUEST-42), where the
@@ -33,6 +35,10 @@ type CA struct {
 	// and its this-update and next-update are the CA's validity, so that it
 	// is the same on every request (GUEST-24).
 	CRL []byte
+	// JKS and PKCS12 are the certificate as the truststores the relay
+	// serves (GUEST-58 to GUEST-60), made with the CA, so that each is the
+	// same on every request.
+	JKS, PKCS12 []byte
 
 	mu     sync.Mutex
 	leaves map[string]*tls.Certificate
@@ -85,7 +91,8 @@ func newCA(lifetime time.Duration) (*CA, error) {
 	}
 	return &CA{
 		Cert: cert, Key: key, PEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
-		CRL: crl, leaves: map[string]*tls.Certificate{},
+		CRL: crl, JKS: truststore.JKS(cert), PKCS12: truststore.PKCS12(cert),
+		leaves: map[string]*tls.Certificate{},
 	}, nil
 }
 

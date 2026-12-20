@@ -5,7 +5,7 @@
     "title": "relay-guest-api: the reserved host artifacts",
     "version": "v1",
     "summary": "What the relay serves the build environment as http://artifacts/.",
-    "description": "The reserved host artifacts of the relay's guest API, as a conforming build environment uses it. The requirements of relay-guest-api/v1.md are normative and this file describes only what they state. What it cannot say is in that document alone: routing by the request's target host (that of an absolute URL, or else the Host) whatever its port, on port 80 and inside TLS on port 443; the link below HTTP (DHCP, ARP, DNS); the ordering, completion as terminal, and the timing of the heartbeat; the differences by mode; and the known divergences. Paths are matched percent-decoded and without the query (GUEST-17). Every POST to a path that is not fixed is an artifact's name, which may hold several segments: /{name} is one template whose parameter is marked x-multi-segment and whose rule is GUEST-28's, and a POST to / stores the artifact unnamed. Any other request is answered 404 (GUEST-32); the Go relay serves the fixed paths whatever the method (D9).",
+    "description": "The reserved host artifacts of the relay's guest API, as a conforming build environment uses it. The requirements of relay-guest-api/v1.md are normative and this file describes only what they state. What it cannot say is in that document alone: routing by the request's target host (that of an absolute URL, or else the Host) whatever its port, on port 80 and inside TLS on port 443; the link below HTTP (DHCP, ARP, DNS); the ordering, completion as terminal, and the timing of the heartbeat; the differences by mode; and the known divergences. Paths are matched percent-decoded and without the query (GUEST-17). The truststore paths /ca.jks and /ca.p12 are served for GET alone and reserve no name (GUEST-58): a POST to one is an upload like any other. Every POST to a path that is not fixed is an artifact's name, which may hold several segments: /{name} is one template whose parameter is marked x-multi-segment and whose rule is GUEST-28's, and a POST to / stores the artifact unnamed. Any other request is answered 404 (GUEST-32); the Go relay serves the fixed paths whatever the method (D9).",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -140,6 +140,66 @@
                 "schema": {
                   "type": "string",
                   "contentMediaType": "application/pkix-crl"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ca.jks": {
+      "get": {
+        "operationId": "getCAJKS",
+        "summary": "The relay's certificate authority as a JKS truststore",
+        "description": "Served for GET alone; a POST to this path stores an artifact of its name (GUEST-27, GUEST-31).",
+        "x-requirements": [
+          "GUEST-58",
+          "GUEST-59",
+          "GUEST-31"
+        ],
+        "responses": {
+          "200": {
+            "description": "The authority's certificate alone as a JKS keystore of version 2, one trusted-certificate entry under the alias warden and the password changeit; the same bytes for the same certificate; not recorded.",
+            "x-requirements": [
+              "GUEST-58",
+              "GUEST-59",
+              "GUEST-50"
+            ],
+            "content": {
+              "application/x-java-keystore": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/x-java-keystore"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ca.p12": {
+      "get": {
+        "operationId": "getCAPKCS12",
+        "summary": "The relay's certificate authority as a PKCS #12 truststore",
+        "description": "Served for GET alone; a POST to this path stores an artifact of its name (GUEST-27, GUEST-31).",
+        "x-requirements": [
+          "GUEST-58",
+          "GUEST-60",
+          "GUEST-31"
+        ],
+        "responses": {
+          "200": {
+            "description": "The authority's certificate alone as a PKCS #12 store, one unencrypted trusted-certificate entry with the friendly name warden and an HMAC-SHA256 MAC under the password changeit; the same bytes for the same certificate; not recorded.",
+            "x-requirements": [
+              "GUEST-58",
+              "GUEST-60",
+              "GUEST-50"
+            ],
+            "content": {
+              "application/x-pkcs12": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/x-pkcs12"
                 }
               }
             }

@@ -7,6 +7,14 @@ line of `go.work` to it.
 
 ## v0.3.0
 
+- `truststore` writes the truststores of `relay-guest-api` GUEST-58 to
+  GUEST-60 for a certificate: `truststore.JKS` and `truststore.PKCS12`,
+  the same bytes for the same certificate, with the MAC's key derivation
+  (RFC 7292 Appendix B, SHA-256) and the JKS digest; its test has `keytool`
+  list both stores and OpenSSL read the PKCS #12 store where they run. The
+  harness's relay serves them at `http://artifacts/ca.jks` and
+  `/ca.p12`, for `GET` alone and unrecorded, and takes a `POST` to either
+  as an upload.
 - A relay's release is a role of the target format: `role = "release"`,
   with the table `[release]` whose `source` is the release's base location
   or its manifest, an `https` URL or a path, and no `os`, launcher or
