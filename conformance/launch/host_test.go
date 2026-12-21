@@ -170,6 +170,9 @@ func TestHostRelayStartsTheFixtureRelay(t *testing.T) {
 	if in.Exit() == "" {
 		t.Error("the relay had not exited after Stop")
 	}
+	if err := in.Stop(); err != nil {
+		t.Errorf("a second Stop, as the runner makes after a case's own: %v", err)
+	}
 
 	// A relay that exits at once is a start error that carries its output.
 	f := hostTarget(t, bin)

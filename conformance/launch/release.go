@@ -306,7 +306,7 @@ func (p *hostProcess) ReadBack(context.Context) (string, error) {
 }
 
 // Stop interrupts the process, and kills it if it has not exited within
-// StopGrace.
+// StopGrace. A stop after the first does nothing, as a sandbox instance's.
 func (p *hostProcess) Stop() error {
 	select {
 	case <-p.done:
@@ -321,7 +321,10 @@ func (p *hostProcess) Stop() error {
 			<-p.done
 		}
 	}
-	return p.harnessEnd.Close()
+	if err := p.harnessEnd.Close(); !errors.Is(err, os.ErrClosed) {
+		return err
+	}
+	return nil
 }
 
 // freePort is an address of loopback whose port was free a moment ago.
