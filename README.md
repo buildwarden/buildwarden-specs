@@ -176,15 +176,17 @@ These hold in every specification directory.
   its upstream, the harness's address there `203.0.113.10`. Any other relay
   target that a launcher starts is an error there: `<file>: on darwin the
   exec launcher starts a relay on a frames link only`. The harness runs
-  unprivileged and adds no address: every host address of the
-  documentation ranges, `.1` to `.254` of `192.0.2.0/24`, `198.51.100.0/24`
-  and `203.0.113.0/24` (`upstream.HostAddresses`), must be an alias of
-  `lo0`, which the test machine's provisioning adds, and a missing one is
-  an error that names it and this command. This is test setup only: no
-  BuildWarden user adds an alias for host mode. Root adds them with
+  unprivileged and adds no address: each documentation address the suites
+  use (`upstream.HostAddresses`) must be an alias of `lo0`, which the test
+  machine's provisioning adds, and a missing one is an error that names it
+  and this command. A case that uses another address adds it to that list,
+  which a test holds the cases to. Never alias the whole ranges: with their
+  762 addresses on `lo0`, macOS's `mDNSResponder` spins and every name
+  lookup on the machine hangs. This is test setup only: no BuildWarden user
+  adds an alias for host mode. Root adds them with
 
   ```sh
-  for net in 192.0.2 198.51.100 203.0.113; do for i in $(seq 1 254); do ifconfig lo0 alias "$net.$i" 255.255.255.255; done; done
+  for a in 192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99; do ifconfig lo0 alias "$a" 255.255.255.255; done
   ```
 
   and, since aliases do not survive a reboot, again at each boot by a
@@ -201,7 +203,7 @@ These hold in every specification directory.
     <array>
       <string>/bin/sh</string>
       <string>-c</string>
-      <string>for net in 192.0.2 198.51.100 203.0.113; do for i in $(seq 1 254); do ifconfig lo0 alias "$net.$i" 255.255.255.255; done; done</string>
+      <string>for a in 192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99; do ifconfig lo0 alias "$a" 255.255.255.255; done</string>
     </array>
   </dict>
   </plist>

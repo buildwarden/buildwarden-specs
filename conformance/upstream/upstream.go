@@ -30,21 +30,32 @@ var DocumentationRanges = []netip.Prefix{
 	netip.MustParsePrefix("203.0.113.0/24"),
 }
 
-// HostAddresses is every host address of the documentation ranges, .1 to
-// .254 of each, in order. On darwin, which has no sandbox to make the
-// ranges local, each is an alias of the loopback interface that the test
-// machine's provisioning adds (the README's "On darwin"), and the exec
-// launcher refuses to start a relay while one is missing.
+// HostAddresses are the documentation addresses the seven suites' cases
+// and the harness itself use, in order. On darwin, which has no sandbox to
+// make the ranges local, each is an alias of the loopback interface that
+// the test machine's provisioning adds (the README's "On darwin"), and the
+// exec launcher refuses to start a relay while one is missing. An address a
+// case only dials is among them, so that no dial leaves the machine.
+//
+// They are listed one by one, and not the ranges' 762 host addresses,
+// because macOS's mDNSResponder does not bear that many: it spins, and
+// every name lookup on the machine hangs. A case that needs another address
+// adds it here, which the package's test holds the cases to.
 func HostAddresses() []netip.Addr {
-	var out []netip.Addr
-	for _, p := range DocumentationRanges {
-		a := p.Addr().Next()
-		for p.Contains(a.Next()) {
-			out = append(out, a)
-			a = a.Next()
-		}
+	return []netip.Addr{
+		netip.MustParseAddr("192.0.2.9"),
+		netip.MustParseAddr("192.0.2.53"),
+		netip.MustParseAddr("192.0.2.54"),
+		netip.MustParseAddr("192.0.2.55"),
+		netip.MustParseAddr("192.0.2.70"),
+		netip.MustParseAddr("192.0.2.71"),
+		netip.MustParseAddr("192.0.2.80"),
+		netip.MustParseAddr("192.0.2.201"),
+		netip.MustParseAddr("198.51.100.53"),
+		netip.MustParseAddr("198.51.100.77"),
+		netip.MustParseAddr("203.0.113.10"),
+		netip.MustParseAddr("203.0.113.99"),
 	}
-	return out
 }
 
 // CheckAddress is an error unless a is an IPv4 address in the documentation

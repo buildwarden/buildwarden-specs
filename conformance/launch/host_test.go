@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,61 +38,15 @@ func allUpstream() ([]netip.Addr, error) {
 	return append([]netip.Addr{netip.MustParseAddr("127.0.0.1")}, upstream.HostAddresses()...), nil
 }
 
-func TestHostAddressesAreTheRangesHostAddresses(t *testing.T) {
-	got := upstream.HostAddresses()
-	if len(got) != 3*254 {
-		t.Fatalf("%d addresses, want %d", len(got), 3*254)
-	}
-	for _, a := range []string{"192.0.2.1", "192.0.2.254", "198.51.100.53", "203.0.113.10"} {
-		if !contains(got, netip.MustParseAddr(a)) {
-			t.Errorf("%s is missing", a)
-		}
-	}
-	for _, a := range []string{"192.0.2.0", "192.0.2.255", "203.0.113.255", "10.0.0.1"} {
-		if contains(got, netip.MustParseAddr(a)) {
-			t.Errorf("%s is there", a)
-		}
-	}
-}
-
-func contains(s []netip.Addr, a netip.Addr) bool {
-	for _, b := range s {
-		if a == b {
-			return true
-		}
-	}
-	return false
-}
-
-// The README gives the command that adds the aliases, and the command adds
-// exactly upstream.HostAddresses.
-func TestAliasCommandAddsTheUpstreamAddresses(t *testing.T) {
+// The README gives the command that adds the aliases, once by itself and
+// once in the launchd job.
+func TestREADMEGivesTheAliasCommand(t *testing.T) {
 	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(readme), AliasCommand) {
-		t.Errorf("README.md does not give the alias command:\n%s", AliasCommand)
-	}
-	nets, ok := strings.CutPrefix(AliasCommand, "for net in ")
-	nets, _, cut := strings.Cut(nets, "; do for i in $(seq 1 254);")
-	if !ok || !cut {
-		t.Fatalf("the alias command is not the loop this test reads: %s", AliasCommand)
-	}
-	var added []netip.Addr
-	for _, n := range strings.Fields(nets) {
-		for i := 1; i <= 254; i++ {
-			added = append(added, netip.MustParseAddr(n+"."+strconv.Itoa(i)))
-		}
-	}
-	want := upstream.HostAddresses()
-	if len(added) != len(want) {
-		t.Fatalf("the command adds %d addresses, want %d", len(added), len(want))
-	}
-	for i := range added {
-		if added[i] != want[i] {
-			t.Fatalf("the command's address %d is %s, want %s", i, added[i], want[i])
-		}
+	if n := strings.Count(string(readme), AliasCommand); n != 2 {
+		t.Errorf("README.md gives the alias command %d times, want 2:\n%s", n, AliasCommand)
 	}
 }
 
@@ -104,9 +57,9 @@ func TestUpstreamHeld(t *testing.T) {
 	}
 	err := upstreamHeld(have[2:])
 	if err == nil {
-		t.Fatal("no error with 192.0.2.1 missing")
+		t.Fatal("no error with 192.0.2.9 missing")
 	}
-	for _, want := range []string{"1 are missing, 192.0.2.1 the first", AliasCommand, "launchd"} {
+	for _, want := range []string{"1 are missing, 192.0.2.9 the first", AliasCommand, "launchd"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not say %q: %v", want, err)
 		}

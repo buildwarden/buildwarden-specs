@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
@@ -22,9 +23,9 @@ import (
 // which has no Linux sandbox: each start is a fresh relay run as a process
 // of this host, its end of a frame socket as its file descriptor 3, its
 // claim endpoint on a free port of loopback. Its upstream is this host's
-// own network, on which every host address of the documentation ranges is
-// an alias of the loopback interface that the machine's provisioning adds
-// (upstream.HostAddresses); the harness adds none, and runs unprivileged.
+// own network, on which each of upstream.HostAddresses is an alias of the
+// loopback interface that the machine's provisioning adds; the harness adds
+// none, and runs unprivileged.
 // The build environment is the harness's own, on its end of the frame
 // socket.
 type hostRelay struct{ f target.File }
@@ -49,7 +50,15 @@ func newHostRelay(f target.File, local func() ([]netip.Addr, error)) (attach.Att
 // AliasCommand is the command, run as root, that adds the upstream
 // addresses as aliases of loopback on darwin, once per boot; the harness's
 // README gives the launchd job that runs it at each boot.
-const AliasCommand = `for net in 192.0.2 198.51.100 203.0.113; do for i in $(seq 1 254); do ifconfig lo0 alias "$net.$i" 255.255.255.255; done; done`
+var AliasCommand = aliasCommand(upstream.HostAddresses())
+
+func aliasCommand(addrs []netip.Addr) string {
+	names := make([]string, len(addrs))
+	for i, a := range addrs {
+		names[i] = a.String()
+	}
+	return "for a in " + strings.Join(names, " ") + `; do ifconfig lo0 alias "$a" 255.255.255.255; done`
+}
 
 // upstreamHeld is an error, naming the first address missing and the
 // command that adds them, unless have holds every upstream address.
@@ -67,8 +76,8 @@ func upstreamHeld(have []netip.Addr) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	return fmt.Errorf("on darwin the harness's upstream servers listen on every host address of %v, aliases of lo0 that this machine's provisioning adds, and %d are missing, %v the first: as root, run\n  %s\nonce, or install the launchd job that the harness's README gives",
-		upstream.DocumentationRanges, len(missing), missing[0], AliasCommand)
+	return fmt.Errorf("on darwin the harness's upstream servers listen on documentation addresses, aliases of lo0 that this machine's provisioning adds, and %d are missing, %v the first: as root, run\n  %s\nonce, or install the launchd job that the harness's README gives",
+		len(missing), missing[0], AliasCommand)
 }
 
 // interfaceAddrs is every address this host's interfaces hold.

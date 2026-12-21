@@ -12,8 +12,8 @@ line of `go.work` to it.
   as its file descriptor 3, its claim endpoint on a free port of
   `127.0.0.1`, and the host's own network as its upstream, the harness at
   `203.0.113.10`. The harness runs unprivileged and adds no address: each
-  of `upstream.HostAddresses`, every host address of the documentation
-  ranges, must be an alias of `lo0` that the test machine's provisioning
+  of `upstream.HostAddresses`, the documentation addresses the suites use,
+  must be an alias of `lo0` that the test machine's provisioning
   adds (the README gives the command and a launchd job), and a missing one
   is an error that names it. Any other relay that a launcher starts is an
   error on darwin: `<file>: on darwin the exec launcher starts a relay on a
