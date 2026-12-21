@@ -15,10 +15,7 @@ line of `go.work` to it.
   of `upstream.HostAddresses`, the documentation addresses the suites use,
   must be an alias of `lo0` that the test machine's provisioning
   adds (the README gives the command and a launchd job), and a missing one
-  is an error that names it. Its upstream servers on a port below 1024,
-  which macOS lets an unprivileged process bind on the wildcard address
-  only, share that port's wildcard socket, each served what is sent to its
-  own address (`attach.Shared`). Any other relay that a launcher starts is an
+  is an error that names it. Any other relay that a launcher starts is an
   error on darwin: `<file>: on darwin the exec launcher starts a relay on a
   frames link only`.
 - `truststore` writes the truststores of `relay-guest-api` GUEST-58 to

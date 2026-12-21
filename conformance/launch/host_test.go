@@ -143,11 +143,6 @@ func TestHostRelayStartsTheFixtureRelay(t *testing.T) {
 	if n, err := a.Network(attach.Upstream); err != nil || n.Address().String() != "203.0.113.10" {
 		t.Errorf("upstream side: %v, %v", n, err)
 	}
-	// Every case's servers share the upstream side's ports below 1024, so
-	// each asks for the side gets the one network that holds them.
-	if n1, _ := a.Network(attach.Upstream); n1 != func() attach.Network { n2, _ := a.Network(attach.Upstream); return n2 }() {
-		t.Error("the upstream side is a new network at each call, so two servers on port 53 would each bind its wildcard address")
-	}
 	if _, err := a.Network(attach.Build); !errors.Is(err, attach.ErrNoSide) {
 		t.Errorf("build side: %v", err)
 	}
