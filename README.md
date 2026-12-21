@@ -179,7 +179,16 @@ These hold in every specification directory.
   unprivileged and adds no address: each documentation address the suites
   use (`upstream.HostAddresses`) must be an alias of `lo0`, which the test
   machine's provisioning adds, and a missing one is an error that names it
-  and this command. A case that uses another address adds it to that list,
+  and this command. macOS lets an unprivileged process bind a port below
+  1024 on the wildcard address only, so the upstream servers on such a port
+  (DNS on 53, the origins on 80 and 443) share it: the first binds
+  `0.0.0.0` on the port, each is given only the connections and datagrams
+  sent to its own address and answers from it, and the port is released
+  with its last server (`attach.Shared`). While another server holds the
+  port, a connection to an address of it that none serves is reset, and a
+  datagram to one is dropped, where the sandbox would have it refused: an
+  unprivileged process cannot send the ICMP port unreachable that refuses
+  a UDP port. A case that uses another address adds it to that list,
   which a test holds the cases to. Never alias the whole ranges: with their
   762 addresses on `lo0`, macOS's `mDNSResponder` spins and every name
   lookup on the machine hangs. This is test setup only: no BuildWarden user

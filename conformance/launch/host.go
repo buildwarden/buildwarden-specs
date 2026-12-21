@@ -25,10 +25,18 @@ import (
 // claim endpoint on a free port of loopback. Its upstream is this host's
 // own network, on which each of upstream.HostAddresses is an alias of the
 // loopback interface that the machine's provisioning adds; the harness adds
-// none, and runs unprivileged.
+// none, and runs unprivileged. Its servers on ports below 1024 (DNS on 53,
+// the origins on 80 and 443) share the wildcard address of their port,
+// which is all darwin lets an unprivileged process bind there
+// (attach.Shared).
 // The build environment is the harness's own, on its end of the frame
 // socket.
-type hostRelay struct{ f target.File }
+type hostRelay struct {
+	f target.File
+	// up is the upstream side, one for the attachment, since its servers
+	// share the ports they listen on.
+	up attach.Network
+}
 
 // newHostRelay is the attachment of f, an exec relay on a frames link, on
 // darwin. It is an error, naming what is missing and how to add it, when
@@ -44,7 +52,7 @@ func newHostRelay(f target.File, local func() ([]netip.Addr, error)) (attach.Att
 	if err := upstreamHeld(have); err != nil {
 		return nil, fmt.Errorf("%s: %w", f.Path, err)
 	}
-	return &hostRelay{f: f}, nil
+	return &hostRelay{f: f, up: attach.Shared(sandbox.UpstreamHarness)}, nil
 }
 
 // AliasCommand is the command, run as root, that adds the upstream
@@ -105,7 +113,7 @@ func (a *hostRelay) Network(s attach.Side) (attach.Network, error) {
 	case attach.Claim:
 		return attach.Host(netip.AddrFrom4([4]byte{127, 0, 0, 1})), nil
 	case attach.Upstream:
-		return attach.Host(sandbox.UpstreamHarness), nil
+		return a.up, nil
 	case attach.Build:
 		return nil, fmt.Errorf("the relay's build link is a frame link, which each instance gives: %w", attach.ErrNoSide)
 	}

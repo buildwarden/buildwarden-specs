@@ -10,7 +10,8 @@
 // on the attach.Network they are given: the in-memory network in a module's
 // own tests, and under a launcher the sandbox's upstream network or, on
 // darwin, the host's own, where each of HostAddresses is an alias of
-// loopback.
+// loopback and the servers on one port below 1024 share its wildcard
+// address (attach.Shared).
 package upstream
 
 import (
