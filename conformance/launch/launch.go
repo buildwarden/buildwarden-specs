@@ -66,7 +66,7 @@ func Attach(f target.File) (attach.Attachment, error) {
 	case f.Role == "release":
 		return NewRelease(f.Path, f.Release.Source, filepath.Dir(f.Path), true)
 	case f.Role == "relay" && f.Launcher != "external" && hostOS == "darwin":
-		return onDarwin(f, interfaceAddrs)
+		return onDarwin(f, interfaceAddrs, probeRedirect)
 	case f.Launcher == "qemu":
 		return newQEMURelay(f)
 	case f.Role == "relay" && f.Launcher != "external":

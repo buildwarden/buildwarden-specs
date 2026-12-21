@@ -10,7 +10,8 @@
 // on the attach.Network they are given: the in-memory network in a module's
 // own tests, and under a launcher the sandbox's upstream network or, on
 // darwin, the host's own, where each of HostAddresses is an alias of
-// loopback.
+// loopback and a server's port below 1024 is bound above 1024, at the port
+// pf redirects it to (launch.Redirects).
 package upstream
 
 import (

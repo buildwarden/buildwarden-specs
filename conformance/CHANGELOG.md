@@ -15,7 +15,14 @@ line of `go.work` to it.
   of `upstream.HostAddresses`, the documentation addresses the suites use,
   must be an alias of `lo0` that the test machine's provisioning
   adds (the README gives the command and a launchd job), and a missing one
-  is an error that names it. Any other relay that a launcher starts is an
+  is an error that names it. Since darwin lets an unprivileged process bind
+  a port below 1024 on the wildcard address only, the upstream servers on
+  53, 80 and 443 listen at that port plus 10000 on their own address
+  (`launch.Redirects`, `attach.HostRedirected`), and the same provisioning
+  loads `pf` rules into the anchor `com.apple/buildwarden-conformance` that
+  redirect each address's ports to them; the harness probes every redirect
+  before any case, and a missing one is an error that names it and the
+  command. Any other relay that a launcher starts is an
   error on darwin: `<file>: on darwin the exec launcher starts a relay on a
   frames link only`.
 - `truststore` writes the truststores of `relay-guest-api` GUEST-58 to

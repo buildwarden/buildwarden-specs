@@ -176,42 +176,56 @@ These hold in every specification directory.
   its upstream, the harness's address there `203.0.113.10`. Any other relay
   target that a launcher starts is an error there: `<file>: on darwin the
   exec launcher starts a relay on a frames link only`. The harness runs
-  unprivileged and adds no address: each documentation address the suites
-  use (`upstream.HostAddresses`) must be an alias of `lo0`, which the test
-  machine's provisioning adds, and a missing one is an error that names it
-  and this command. A case that uses another address adds it to that list,
+  unprivileged and changes no network: the test machine's provisioning,
+  run as root, does, and the harness checks it before any case. Each
+  documentation address the suites use (`upstream.HostAddresses`) must be
+  an alias of `lo0`. A case that uses another address adds it to that list,
   which a test holds the cases to. Never alias the whole ranges: with their
   762 addresses on `lo0`, macOS's `mDNSResponder` spins and every name
-  lookup on the machine hangs. This is test setup only: no BuildWarden user
-  adds an alias for host mode. Root adds them with
+  lookup on the machine hangs. And since macOS lets an unprivileged process
+  bind a port below 1024 on the wildcard address only, the harness's
+  upstream servers on such a port (DNS on 53, over UDP and TCP; HTTP and
+  HTTPS on 80 and 443) listen on their own address at that port plus 10000
+  (`launch.Redirects`), and `pf` redirects each address's 53, 80 and 443 to
+  them on the same address, so that every case sees what it would in the
+  sandbox: a closed port is refused and `127.0.0.1` is untouched. The rules
+  are loaded into the anchor `com.apple/buildwarden-conformance`, which
+  macOS's own `/etc/pf.conf` evaluates (its `rdr-anchor "com.apple/*"`), so
+  `pf.conf` is not edited. A missing alias or redirect is an error that
+  names it and this command. This is test setup only: no BuildWarden user
+  adds an alias or a `pf` rule for host mode. Root provisions the machine
+  with
 
   ```sh
-  for a in 192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99; do ifconfig lo0 alias "$a" 255.255.255.255; done
+  for a in 192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99; do ifconfig lo0 alias "$a" 255.255.255.255; done; for a in 192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99; do echo "rdr pass on lo0 inet proto { udp tcp } from any to $a port 53 -> $a port 10053"; echo "rdr pass on lo0 inet proto tcp from any to $a port 80 -> $a port 10080"; echo "rdr pass on lo0 inet proto tcp from any to $a port 443 -> $a port 10443"; done | pfctl -a com.apple/buildwarden-conformance -f -; pfctl -E
   ```
 
-  and, since aliases do not survive a reboot, again at each boot by a
-  launchd job, `/Library/LaunchDaemons/com.buildwarden.conformance-aliases.plist`:
+  and, since neither the aliases nor the `pf` rules survive a reboot, again
+  at each boot by one launchd job,
+  `/Library/LaunchDaemons/com.buildwarden.conformance.plist`:
 
   ```xml
   <?xml version="1.0" encoding="UTF-8"?>
   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
   <plist version="1.0">
   <dict>
-    <key>Label</key><string>com.buildwarden.conformance-aliases</string>
+    <key>Label</key><string>com.buildwarden.conformance</string>
     <key>RunAtLoad</key><true/>
     <key>ProgramArguments</key>
     <array>
       <string>/bin/sh</string>
       <string>-c</string>
-      <string>for a in 192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99; do ifconfig lo0 alias "$a" 255.255.255.255; done</string>
+      <string>for a in 192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99; do ifconfig lo0 alias "$a" 255.255.255.255; done; for a in 192.0.2.9 192.0.2.53 192.0.2.54 192.0.2.55 192.0.2.70 192.0.2.71 192.0.2.80 192.0.2.201 198.51.100.53 198.51.100.77 203.0.113.10 203.0.113.99; do echo "rdr pass on lo0 inet proto { udp tcp } from any to $a port 53 -> $a port 10053"; echo "rdr pass on lo0 inet proto tcp from any to $a port 80 -> $a port 10080"; echo "rdr pass on lo0 inet proto tcp from any to $a port 443 -> $a port 10443"; done | pfctl -a com.apple/buildwarden-conformance -f -; pfctl -E</string>
     </array>
   </dict>
   </plist>
   ```
 
-  installed once with `sudo launchctl bootstrap system <that file>`. A
-  test of `conformance/launch` holds the command here to the addresses the
-  harness checks for.
+  installed once with `sudo launchctl bootstrap system <that file>`; it
+  replaces a job that added the aliases alone. `sudo pfctl -a
+  com.apple/buildwarden-conformance -s nat` lists the rules it loaded. A
+  test of `conformance/launch` holds the command here to the addresses and
+  ports the harness checks for.
 - **The harness's roles.** A case drives the component under test through
   the harness's models of the roles around it, each a package of
   `conformance/`, written from the documents and sharing no code with the
