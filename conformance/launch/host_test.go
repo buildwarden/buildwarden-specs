@@ -275,3 +275,90 @@ func TestHostRelayStartsTheFixtureRelay(t *testing.T) {
 		t.Fatalf("a relay without --fd: %v", err)
 	}
 }
+
+// unusedPort is a port of 127.0.0.1 that nothing of network listens on as
+// this returns.
+func unusedPort(t *testing.T, network string) int {
+	t.Helper()
+	switch network {
+	case "tcp":
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ln.Close() }()
+		return ln.Addr().(*net.TCPAddr).Port
+	default:
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = pc.Close() }()
+		return pc.LocalAddr().(*net.UDPAddr).Port
+	}
+}
+
+// probeRedirect, the only code that finds a missing pf redirect, is tested
+// on loopback without pf: a probe from a port to itself stands for a
+// redirect in place, since what it sends reaches its own listener; one
+// from a port nothing listens on, or another listener holds, stands for a
+// missing redirect, and must fail within probeLimit rather than pass.
+func TestProbeRedirect(t *testing.T) {
+	lo := netip.MustParseAddr("127.0.0.1")
+	for _, nw := range []string{"tcp", "udp"} {
+		t.Run(nw+"/redirected", func(t *testing.T) {
+			p := unusedPort(t, nw)
+			if err := probeRedirect(nw, lo, p, p); err != nil {
+				t.Errorf("a probe that reaches its own listener: %v", err)
+			}
+		})
+		t.Run(nw+"/not redirected", func(t *testing.T) {
+			from, to := unusedPort(t, nw), unusedPort(t, nw)
+			if from == to {
+				t.Skip("the two free ports are one")
+			}
+			start := time.Now()
+			if err := probeRedirect(nw, lo, from, to); err == nil {
+				t.Errorf("%s from %d to %d, nothing on %d: no error", nw, from, to, from)
+			}
+			if d := time.Since(start); d > probeLimit+time.Second {
+				t.Errorf("the probe took %v, longer than probeLimit %v", d, probeLimit)
+			}
+		})
+		// Another process's listener on from takes what is sent: the probe
+		// must count only what reaches its own listener on to.
+		t.Run(nw+"/another listener", func(t *testing.T) {
+			var from int
+			switch nw {
+			case "tcp":
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = ln.Close() }()
+				from = ln.Addr().(*net.TCPAddr).Port
+			default:
+				pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = pc.Close() }()
+				from = pc.LocalAddr().(*net.UDPAddr).Port
+			}
+			to := unusedPort(t, nw)
+			if to == from {
+				t.Skip("the free port is the listener's")
+			}
+			if err := probeRedirect(nw, lo, from, to); err == nil {
+				t.Errorf("%s from %d, held by another listener, to %d: no error", nw, from, to)
+			}
+		})
+	}
+}
+
+// The probe refuses a network it has no probe for.
+func TestProbeRedirectUnknownNetwork(t *testing.T) {
+	if err := probeRedirect("sctp", netip.MustParseAddr("127.0.0.1"), 1, 1); err == nil {
+		t.Error("sctp: no error")
+	}
+}
