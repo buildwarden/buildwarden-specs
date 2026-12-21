@@ -98,7 +98,9 @@
 // puts on an exec or oci relay's build interface.
 //
 // A relay target whose launcher is exec or oci is started in the Linux
-// sandbox (package sandbox), which chooses its claim endpoint: its command
+// sandbox (package sandbox), or on darwin, an exec relay on a frames link
+// alone, as a process of the host (package launch); either chooses its
+// claim endpoint: its command
 // line holds {claim}, outside an optional group or in a variable of its env;
 // its build_link and its segment are outside the ranges the sandbox uses;
 // and an oci relay's link is "ip". The sandbox gives an exec relay a frames

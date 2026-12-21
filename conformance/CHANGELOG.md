@@ -7,6 +7,24 @@ line of `go.work` to it.
 
 ## v0.3.0
 
+- On darwin, the `exec` launcher starts a relay on a `frames` link as a
+  process of the host, with no sandbox: its end of a datagram socket pair
+  as its file descriptor 3, its claim endpoint on a free port of
+  `127.0.0.1`, and the host's own network as its upstream, the harness at
+  `203.0.113.10`. The harness runs unprivileged and adds no address: each
+  of `upstream.HostAddresses`, the documentation addresses the suites use,
+  must be an alias of `lo0` that the test machine's provisioning
+  adds (the README gives the command and a launchd job), and a missing one
+  is an error that names it. Since darwin lets an unprivileged process bind
+  a port below 1024 on the wildcard address only, the upstream servers on
+  53, 80 and 443 listen at that port plus 10000 on their own address
+  (`launch.Redirects`, `attach.HostRedirected`), and the same provisioning
+  loads `pf` rules into the anchor `com.apple/buildwarden-conformance` that
+  redirect each address's ports to them; the harness probes every redirect
+  before any case, and a missing one is an error that names it and the
+  command. Any other relay that a launcher starts is an
+  error on darwin: `<file>: on darwin the exec launcher starts a relay on a
+  frames link only`.
 - `truststore` writes the truststores of `relay-guest-api` GUEST-58 to
   GUEST-60 for a certificate: `truststore.JKS` and `truststore.PKCS12`,
   the same bytes for the same certificate, with the MAC's key derivation
