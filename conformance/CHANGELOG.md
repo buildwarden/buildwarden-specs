@@ -40,6 +40,8 @@ line of `go.work` to it.
   `netstack.Stack.Drop` ends the stack's TCP connections with a peer that is
   gone. The qemu launcher on darwin drops a VM's when it stops, so that one
   case leaves nothing in the way of the next.
+- `upstream.Resolver.Close` returns once the resolver's port is free. It could
+  return just before, and the next case's resolver then failed to bind.
 - On darwin, the `exec` launcher starts a relay on a `frames` link as a
   process of the host, with no sandbox: its end of a datagram socket pair
   as its file descriptor 3, its claim endpoint on a free port of
