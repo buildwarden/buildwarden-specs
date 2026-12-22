@@ -35,6 +35,11 @@ line of `go.work` to it.
 - `sandbox.Instance.GuestNICs` replaces `Taps`, since a guest's NIC is no
   longer always a tap, and `netstack.New` takes any `io.ReadWriteCloser` that
   carries a frame per read and write.
+- A `netstack` listener takes an address and port that connections of a
+  closed listener still hold, as Go's own does on Unix (`SO_REUSEADDR`), and
+  `netstack.Stack.Drop` ends the stack's TCP connections with a peer that is
+  gone. The qemu launcher on darwin drops a VM's when it stops, so that one
+  case leaves nothing in the way of the next.
 - On darwin, the `exec` launcher starts a relay on a `frames` link as a
   process of the host, with no sandbox: its end of a datagram socket pair
   as its file descriptor 3, its claim endpoint on a free port of

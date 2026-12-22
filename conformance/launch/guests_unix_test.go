@@ -4,6 +4,7 @@ package launch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -189,6 +190,53 @@ func TestHostGuestsShareOneUpstream(t *testing.T) {
 		if err := l.Close(); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// A VM's end ends the harness's connections with it, though the VM closed
+// none: the slot's next VM has the same address, and one with a source port
+// of the last's would otherwise reach the last's connection.
+func TestHostGuestsDropAClosedVMsConnections(t *testing.T) {
+	g, err := newHostGuests()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	origin, err := g.Harness().Listen(ctx, "tcp", "203.0.113.10:80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer origin.Close()
+	one, first := guest(t, g)
+	two, second := guest(t, g)
+	defer two.Close()
+	var served [2]net.Conn
+	for i, n := range []attach.Network{first, second} {
+		c, err := n.Dial(ctx, "tcp", "203.0.113.10:80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if served[i], err = origin.Accept(); err != nil {
+			t.Fatal(err)
+		}
+		defer served[i].Close()
+	}
+	if err := one.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var timeout net.Error
+	b := make([]byte, 1)
+	_ = served[0].SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := served[0].Read(b); err == nil || errors.As(err, &timeout) && timeout.Timeout() {
+		t.Errorf("reading from the closed VM: %v, want the connection ended", err)
+	}
+	// The other VM's connection stays.
+	_ = served[1].SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	if _, err := served[1].Read(b); !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Errorf("reading from the open VM: %v, want a timeout", err)
 	}
 }
 

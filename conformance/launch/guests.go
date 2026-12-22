@@ -163,6 +163,11 @@ func (l *hostLinks) Close() error {
 	var errs []error
 	if l.upstream != nil {
 		errs = append(errs, l.g.hub.remove(l.upstream))
+		// The slot's next VM has this one's address, and a unikernel may
+		// number its source ports from the same first one at each boot, as
+		// Hermit does: a connection left in TIME-WAIT would keep the next
+		// VM from the same origin.
+		l.g.stack.Drop(l.upstream.relay)
 	}
 	// The build environment owns the frame socket once it starts on it,
 	// and may have closed it already.

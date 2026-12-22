@@ -235,6 +235,23 @@ func (st *Stack) Close() error {
 	return err
 }
 
+// Drop ends every TCP connection the stack has with peer at once, whatever
+// state it is in, for a peer that is gone for good. Its address may then be
+// another's, which picks its source ports afresh: a connection from an
+// address and port that the stack still held one with would reach the old
+// one, and in TIME-WAIT gVisor answers it for up to 60 s without accepting it.
+func (st *Stack) Drop(peer netip.Addr) {
+	for _, e := range st.s.RegisteredEndpoints() {
+		ep, ok := e.(*tcp.Endpoint)
+		if !ok {
+			continue
+		}
+		if info, ok := ep.Info().(*stack.TransportEndpointInfo); ok && info.ID.RemoteAddress == tcpip.AddrFrom4(peer.As4()) {
+			ep.Abort()
+		}
+	}
+}
+
 // Network returns the stack's sockets as the harness's roles take them. An
 // empty host in Listen or ListenPacket is the stack's address, and
 // 0.0.0.0 any address of the stack.
@@ -252,7 +269,39 @@ func (n network) Listen(ctx context.Context, nw, address string) (net.Listener, 
 	if err != nil {
 		return nil, &net.OpError{Op: "listen", Net: nw, Err: err}
 	}
-	return gonet.ListenTCP(n.st.s, fa, ipv4.ProtocolNumber)
+	return n.st.listenTCP(nw, fa)
+}
+
+// listenBacklog is how many connections wait for a listener's Accept, as
+// many as gonet.ListenTCP lets wait.
+const listenBacklog = 4096
+
+// listenTCP is gonet.ListenTCP with SO_REUSEADDR set before the bind, as
+// Go's net.Listen sets it on Unix. Without it a port stays taken after its
+// listener is closed for as long as any connection it accepted lasts: 60 s of
+// TIME-WAIT, or longer when the peer, a VM that was stopped, never answers. A
+// case's origins would then keep the next case's from their address. It does
+// not let two listeners share an address: the second's bind still fails.
+func (st *Stack) listenTCP(nw string, fa tcpip.FullAddress) (net.Listener, error) {
+	fail := func(op string, e tcpip.Error) (net.Listener, error) {
+		at := &net.TCPAddr{IP: net.IP(fa.Addr.AsSlice()), Port: int(fa.Port)}
+		return nil, &net.OpError{Op: op, Net: nw, Addr: at, Err: errors.New(e.String())}
+	}
+	var wq waiter.Queue
+	ep, e := st.s.NewEndpoint(tcp.ProtocolNumber, ipv4.ProtocolNumber, &wq)
+	if e != nil {
+		return fail("socket", e)
+	}
+	ep.SocketOptions().SetReuseAddress(true)
+	if e := ep.Bind(fa); e != nil {
+		ep.Close()
+		return fail("bind", e)
+	}
+	if e := ep.Listen(listenBacklog); e != nil {
+		ep.Close()
+		return fail("listen", e)
+	}
+	return gonet.NewTCPListener(st.s, &wq, ep), nil
 }
 
 func (n network) ListenPacket(ctx context.Context, nw, address string) (net.PacketConn, error) {

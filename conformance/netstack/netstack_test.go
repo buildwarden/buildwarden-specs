@@ -15,6 +15,7 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+	"gvisor.dev/gvisor/pkg/tcpip/stack"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
 	"gvisor.dev/gvisor/pkg/waiter"
 
@@ -413,4 +414,122 @@ func connectFrom(ctx context.Context, st *Stack, local, remote tcpip.FullAddress
 		}
 	}
 	return nil
+}
+
+// The listener's end of an accepted connection may outlive its listener: in
+// TIME-WAIT when it closed first, or unfinished when its peer vanished, as a
+// VM does that is stopped. Neither keeps a later listener from the address
+// and port (a case's origins are at the last case's), and a listener that is
+// still open does.
+func TestListenAgainOnAnAddress(t *testing.T) {
+	t.Parallel()
+	const address = "10.0.0.1:80"
+	for _, tt := range []struct {
+		name string
+		// finish ends the connection whose ends are served, on a, and
+		// dialled, on b, and is the state its end on a stays in.
+		finish func(t *testing.T, b *Stack, served, dialled net.Conn) tcp.EndpointState
+	}{
+		{"in TIME-WAIT", func(t *testing.T, _ *Stack, served, dialled net.Conn) tcp.EndpointState {
+			_ = served.Close()
+			if _, err := io.ReadAll(dialled); err != nil {
+				t.Fatal(err)
+			}
+			_ = dialled.Close()
+			return tcp.StateTimeWait
+		}},
+		{"its peer vanished", func(_ *testing.T, b *Stack, served, _ net.Conn) tcp.EndpointState {
+			_ = b.Close()
+			_ = served.Close()
+			return tcp.StateFinWait1
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			a, b := twoStacks(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			ln, err := a.Network().Listen(ctx, "tcp", address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dialled, err := b.Network().Dial(ctx, "tcp", address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			served, err := ln.Accept()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = ln.Close()
+			want := tt.finish(t, b, served, dialled)
+			// The state is what the port is held by, so a stack that left it
+			// early would make this test pass without proving anything.
+			peer := b.Config().Address.Addr()
+			waitForConnection(ctx, t, a, peer, want)
+			again, err := a.Network().Listen(ctx, "tcp", address)
+			if err != nil {
+				t.Fatalf("listening again with the last listener's connection in %s: %v", want, err)
+			}
+			_ = again.Close()
+			// Drop ends what was left, so that the peer's address can be
+			// another's, whose source ports may be the same.
+			a.Drop(peer)
+			if got := connections(a, peer); len(got) != 0 {
+				t.Errorf("after Drop the connections with %s are in %v, want none", peer, got)
+			}
+		})
+	}
+	t.Run("a listener still open", func(t *testing.T) {
+		t.Parallel()
+		a, _ := twoStacks(t)
+		ctx := context.Background()
+		ln, err := a.Network().Listen(ctx, "tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		second, err := a.Network().Listen(ctx, "tcp", address)
+		if err == nil {
+			_ = second.Close()
+			t.Fatal("two listeners share an address")
+		}
+		if want := "bind tcp " + address + ": port is in use"; err.Error() != want {
+			t.Errorf("error = %q, want %q", err, want)
+		}
+	})
+}
+
+// connections are the states of st's TCP connections with peer.
+func connections(st *Stack, peer netip.Addr) []tcp.EndpointState {
+	var states []tcp.EndpointState
+	for _, e := range st.s.RegisteredEndpoints() {
+		ep, ok := e.(*tcp.Endpoint)
+		if !ok {
+			continue
+		}
+		if info, ok := ep.Info().(*stack.TransportEndpointInfo); ok && info.ID.RemoteAddress == tcpip.AddrFrom4(peer.As4()) {
+			states = append(states, ep.EndpointState())
+		}
+	}
+	return states
+}
+
+// waitForConnection waits until st's one connection with peer is in the
+// state want.
+func waitForConnection(ctx context.Context, t *testing.T, st *Stack, peer netip.Addr, want tcp.EndpointState) {
+	t.Helper()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for {
+		got := connections(st, peer)
+		if len(got) == 1 && got[0] == want {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("the connections with %s are in %v, want one in %s", peer, got, want)
+		case <-tick.C:
+		}
+	}
 }
