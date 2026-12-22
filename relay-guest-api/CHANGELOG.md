@@ -49,6 +49,10 @@ it will be released as.
   origin, and HTTP is proxied. Every claim the suite sends carries the
   harness's CA. The suite needs the harness at
   `conformance/v0.3.0-dev.3`.
+- The case for GUEST-16 gives each lookup 15 s, not 10: with one resolver
+  silent and one refusing, a relay whose network stack does not tell it of
+  the refusal waits the 5 s GUEST-15 allows for each. The answer it expects
+  is unchanged.
 
 ## v0.1.0
 

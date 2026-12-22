@@ -176,8 +176,13 @@ var reservedOther = runner.Case{
 // resolveVia sends one query for name of type qt from the build and
 // returns the reply, failing the case when there is none.
 func resolveVia(t *runner.T, env *buildenv.Env, name string, qt uint16, id uint16) *dns.Msg {
+	return resolveWithin(t, env, buildenv.DNSTimeout, name, qt, id)
+}
+
+// resolveWithin is resolveVia with a time limit of the case's own.
+func resolveWithin(t *runner.T, env *buildenv.Env, limit time.Duration, name string, qt uint16, id uint16) *dns.Msg {
 	q := question(name, qt, id)
-	ans, err := env.Exchange(t.Context(), "udp", q)
+	ans, err := env.ExchangeWithin(t.Context(), limit, "udp", q)
 	if err != nil {
 		t.Fatalf("%s %s from the build: %v", dns.TypeToString[qt], name, err)
 	}
@@ -290,13 +295,17 @@ var forwardSilent = runner.Case{
 
 // servfail: no resolver in the list answers, the first silent and then the
 // second refusing, and then both refusing: each reply is SERVFAIL, and the
-// unlisted resolver is never asked.
+// unlisted resolver is never asked. A relay may give each of the two its
+// 5 s (GUEST-15), one that refuses included, since not every network stack
+// tells a UDP socket of the refusal: the SERVFAIL may take just over 10 s,
+// and the lookups wait 15.
 var servfail = runner.Case{
 	Name:  "when no resolver in the list answers, the reply is SERVFAIL",
 	Cites: []string{"GUEST-16"},
 	Role:  "relay",
 	Ends:  true,
 	Run: func(t *runner.T) {
+		const limit = 15 * time.Second
 		r := startRelay(t)
 		r.claim()
 		env := r.build(nil)
@@ -306,7 +315,7 @@ var servfail = runner.Case{
 		if err := r.up.Resolvers[1].SetMode(t.Context(), upstream.Failing); err != nil {
 			t.Fatalf("making the second resolver refuse: %v", err)
 		}
-		ans := resolveVia(t, env, originName, dns.TypeA, 0x1601)
+		ans := resolveWithin(t, env, limit, originName, dns.TypeA, 0x1601)
 		if ans.Rcode != dns.RcodeServerFailure {
 			t.Errorf("with the first resolver silent and the second refusing, A %s was answered %s with %v, want SERVFAIL", originName, dns.RcodeToString[ans.Rcode], ans.Answer)
 		}
@@ -314,7 +323,7 @@ var servfail = runner.Case{
 			t.Fatalf("making the first resolver refuse: %v", err)
 		}
 		const other = "other.example"
-		ans = resolveVia(t, env, other, dns.TypeA, 0x1602)
+		ans = resolveWithin(t, env, limit, other, dns.TypeA, 0x1602)
 		if ans.Rcode != dns.RcodeServerFailure {
 			t.Errorf("with both resolvers refusing, A %s was answered %s with %v, want SERVFAIL", other, dns.RcodeToString[ans.Rcode], ans.Answer)
 		}
