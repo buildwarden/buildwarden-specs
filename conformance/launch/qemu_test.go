@@ -48,7 +48,7 @@ func TestQEMUArgv(t *testing.T) {
 	f := parse(t, qemuRelayFile)
 	v := map[string]string{"token": "abc", "upstream_addr": "100.64.0.5", "upstream_prefix": "30", "upstream_gw": "100.64.0.6"}
 	dir := filepath.Dir(f.Path)
-	for _, tt := range []struct{ accel, cpu string }{{"kvm", "host"}, {"tcg", "max"}} {
+	for _, tt := range []struct{ accel, cpu string }{{"kvm", "host"}, {"tcg", "max,-sha-ni"}} {
 		got, err := qemuArgv(f, "linux", tt.accel, v)
 		if err != nil {
 			t.Fatal(err)
@@ -88,7 +88,9 @@ func TestQEMUArgvLinks(t *testing.T) {
 		netdevs                      [2]string
 	}{
 		{"ip on linux", qemuRelayFile, "linux", "kvm", "host", [2]string{tap, tap}},
-		{"frames on linux", onFrames(qemuRelayFile), "linux", "tcg", "max", [2]string{dgram, tap}},
+		{"frames on linux", onFrames(qemuRelayFile), "linux", "tcg", "max,-sha-ni", [2]string{dgram, tap}},
+		// The flag is an x86_64 CPU's alone: another refuses to start with it.
+		{"an emulated aarch64", strings.Replace(qemuRelayFile, "qemu-system-x86_64", "/opt/qemu-system-aarch64", 1), "linux", "tcg", "max", [2]string{tap, tap}},
 		{"frames on darwin", onFrames(qemuRelayFile), "darwin", "hvf", "host", [2]string{dgram, dgram}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

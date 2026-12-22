@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -201,6 +202,19 @@ func hostAccel() (accel, why string) {
 	return "kvm", "/dev/kvm opens"
 }
 
+// emulatedCPU is the CPU that the qemu program binary emulates under TCG: its
+// most capable model, without the SHA extensions on x86_64. There qemu (seen
+// in 8.2.2) runs the SHA-256 instructions without the device-not-available
+// fault that a kernel switching the vector registers lazily, as Hermit's
+// does, waits for. A thread preempted in a digest then goes on with another
+// thread's registers, and TLS fails at random. Other CPUs have no such flag.
+func emulatedCPU(binary string) string {
+	if strings.HasSuffix(filepath.Base(binary), "x86_64") {
+		return "max,-sha-ni"
+	}
+	return "max"
+}
+
 // qemuArgv is the qemu command line that boots the file's image on a host of
 // the system goos with the accelerator accel and the kernel command line's
 // placeholders at v: the image's kernel and initramfs booted directly, with
@@ -218,8 +232,8 @@ func hostAccel() (accel, why string) {
 // one line, and a kernel that takes a PCI line as edge-triggered, as Hermit's
 // does, loses the interrupts of both for good when they overlap on it. The
 // entropy device, first and so in slot 1, shares the upstream NIC's line on
-// q35 and interrupts only when it is asked. The CPU is the host's under KVM and HVF and
-// qemu's most capable model under TCG, each of which runs the guest's
+// q35 and interrupts only when it is asked. The CPU is the host's under KVM
+// and HVF, and emulatedCPU's under TCG, each of which runs the guest's
 // architecture's kernel.
 func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string, error) {
 	q := f.QEMU
@@ -227,9 +241,9 @@ func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string,
 	if err != nil {
 		return nil, fmt.Errorf("qemu.append: %w", err)
 	}
-	cpu := "max"
-	if accel != "tcg" {
-		cpu = "host"
+	cpu := "host"
+	if accel == "tcg" {
+		cpu = emulatedCPU(q.Binary)
 	}
 	initrd := []string{"-initrd", program(f, q.Initrd)}
 	if q.InitrdAddr != nil {
