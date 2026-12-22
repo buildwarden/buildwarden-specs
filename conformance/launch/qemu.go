@@ -227,11 +227,14 @@ func emulatedCPU(binary string) string {
 // ipxe-qemu is only recommended on arm64). Each virtio device is a modern
 // one alone: a transitional one, qemu's default on some machines, needs a
 // driver for the interface that preceded virtio 1.0, which a kernel other
-// than Linux may not have. The NICs sit in slots 2 and 4, so that no
+// than Linux may not have. The NICs sit in slots 1 and 3, so that no
 // interrupt line is shared between them: q35's firmware gives slots 2 and 3
-// one line, and a kernel that takes a PCI line as edge-triggered, as Hermit's
-// does, loses the interrupts of both for good when they overlap on it. The
-// entropy device, first and so in slot 1, shares the upstream NIC's line on
+// one line, and 1 and 4 the other, and a kernel that takes a PCI line as
+// edge-triggered, as Hermit's does, loses the interrupts of both for good
+// when they overlap on it. Neither sits past slot 3, where Hermit's aarch64
+// kernel finds a device of the virt machine no interrupt: it does not apply
+// the mask of the devicetree's interrupt map, which lists the first four
+// slots. The entropy device, in slot 2, shares the upstream NIC's line on
 // q35 and interrupts only when it is asked. The CPU is the host's under KVM
 // and HVF, and emulatedCPU's under TCG, each of which runs the guest's
 // architecture's kernel.
@@ -260,7 +263,7 @@ func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string,
 	argv = append(argv,
 		"-append", appendLine,
 		"-nodefaults", "-no-user-config", "-display", "none", "-serial", "stdio", "-no-reboot",
-		"-device", "virtio-rng-pci,disable-legacy=on",
+		"-device", "virtio-rng-pci,disable-legacy=on,addr=2",
 	)
 	for i, mac := range sandbox.GuestMACs {
 		id := "n" + strconv.Itoa(i)
@@ -270,7 +273,7 @@ func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string,
 		}
 		argv = append(argv,
 			"-netdev", netdev,
-			"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,mac=%s,romfile=,disable-legacy=on,addr=%d", id, mac, 2+2*i))
+			"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,mac=%s,romfile=,disable-legacy=on,addr=%d", id, mac, 1+2*i))
 	}
 	return argv, nil
 }
