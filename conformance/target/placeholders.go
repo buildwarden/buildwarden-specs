@@ -19,13 +19,15 @@ import (
 // {out}, its output location; {context}, the build context's directory;
 // {script}, the build script's file; and {capture}, the capture mode. A
 // read-back may hold {out}, and its command {dir}, the directory it writes
-// the layout into. A qemu relay's kernel command line may hold {token} and
-// {upstream_addr}, {upstream_prefix} and {upstream_gw}: the guest's address,
-// its prefix length and its gateway on the upstream link.
+// the layout into. A qemu relay's kernel command line may hold {token};
+// {upstream_addr}, {upstream_prefix}, {upstream_mask} and {upstream_gw}: the
+// guest's address, its prefix length, the same as a netmask, and its gateway
+// on the upstream link; and {build_mac}, the MAC address of the guest's NIC
+// on the build link.
 var (
 	relayPlaceholders     = []string{"claim", "token", "build_if"}
 	collectorPlaceholders = []string{"claim", "token", "out", "context", "script", "capture"}
-	qemuPlaceholders      = []string{"token", "upstream_addr", "upstream_prefix", "upstream_gw"}
+	qemuPlaceholders      = []string{"token", "upstream_addr", "upstream_prefix", "upstream_mask", "upstream_gw", "build_mac"}
 )
 
 // Arg is one element of a command line: a word, or an optional group of

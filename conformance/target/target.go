@@ -27,6 +27,7 @@
 //	machine    = "q35"                               its -machine
 //	kernel     = "path/vmlinuz"                      direct kernel boot: the kernel
 //	initrd     = "path/initramfs"                    and its initramfs
+//	initrd_addr = 0x48000000                         optional: the guest address it is loaded at
 //	memory_mib = 256                                 the guest's memory
 //	append     = "console=ttyS0 key={token} ..."     the kernel command line
 //	ready      = "regular expression"                a console line that says the relay started
@@ -76,26 +77,34 @@
 // silently left out.
 //
 // A qemu target is a relay's VM image: a kernel and an initramfs that qemu
-// boots directly, in the relay's network namespace of the Linux sandbox,
-// with one virtio NIC per link, the build link's first. Every key of [qemu]
-// is required, with no default. A relative kernel or initrd is relative to
-// the file's directory, and binary as an exec program is. Its append holds
-// the placeholders {token}, {upstream_addr}, {upstream_prefix} and
-// {upstream_gw}: the claim token, and the guest's address, prefix length and
-// gateway on its upstream link, which the guest's init configures; {claim}
-// and {build_if} are refused, since the guest's init owns both. Its ready is
+// boots directly, in the relay's network namespace of the Linux sandbox, or
+// on darwin, on a frames link alone, as a process of the host, with one
+// virtio NIC per link, the build link's first. Every key of [qemu] but
+// initrd_addr is required, with no default. A relative kernel or initrd is
+// relative to the file's directory, and binary as an exec program is.
+// initrd_addr is the guest address at which qemu's guest-loader device
+// places initrd, for a kernel that is not Linux's: on aarch64 qemu ignores
+// its own -initrd for one. Without it, initrd is qemu's -initrd. Its append
+// holds the placeholders {token}, {upstream_addr}, {upstream_prefix},
+// {upstream_mask}, {upstream_gw} and {build_mac}: the claim token; the
+// guest's address, prefix length, netmask and gateway on its upstream link,
+// which the guest configures; and the MAC address of its build link's NIC.
+// {claim} and {build_if} are refused, since the guest owns both. Its ready is
 // a regular expression (Go's syntax) that a line of the serial console
 // matches once the relay has started; the instance is ready when, after it,
 // the claim endpoint accepts a connection. A qemu relay's link is
-// "ip", it has a build_link, it declares no_resolver_config, since the
-// harness gives a guest no resolver configuration, and pre_claim_address =
-// false, since the harness cannot address a guest's interface.
+// "ip", or "frames", the guest's build NIC being one end of the socket whose
+// other the harness has. It has a build_link, it declares
+// no_resolver_config, since the harness gives a guest no resolver
+// configuration, and pre_claim_address = false, since the harness cannot
+// address a guest's interface.
 //
 // pre_claim_address = false declares that a vm-mode relay's build
 // interface holds no address before the claim (relay-claim CLAIM-38): the
 // sandbox puts none on it, and a claim without a build_link is then
 // expected to be refused. Its default, true, is the address the sandbox
-// puts on an exec or oci relay's build interface.
+// puts on an exec or oci relay's build interface. It is given for an "ip"
+// link, or by a qemu relay on either.
 //
 // A relay target whose launcher is exec or oci is started in the Linux
 // sandbox (package sandbox), or on darwin, an exec relay on a frames link
@@ -191,14 +200,17 @@ type OCI struct {
 }
 
 // QEMU is the qemu launcher's table: a relay's VM image, a kernel and an
-// initramfs, booted directly by the qemu program it names. Every key is
-// required.
+// initramfs, booted directly by the qemu program it names. Every key but
+// InitrdAddr is required.
 type QEMU struct {
-	Binary    string `toml:"binary"`
-	Machine   string `toml:"machine"`
-	Kernel    string `toml:"kernel"`
-	Initrd    string `toml:"initrd"`
-	MemoryMiB int    `toml:"memory_mib"`
+	Binary  string `toml:"binary"`
+	Machine string `toml:"machine"`
+	Kernel  string `toml:"kernel"`
+	Initrd  string `toml:"initrd"`
+	// InitrdAddr, when it is given, is the guest address at which qemu's
+	// guest-loader places Initrd, in place of -initrd.
+	InitrdAddr *int64 `toml:"initrd_addr"`
+	MemoryMiB  int    `toml:"memory_mib"`
 	// Append is the kernel command line, with the placeholders of
 	// qemuPlaceholders.
 	Append string `toml:"append"`
@@ -452,7 +464,9 @@ func (f File) checkRelay() error {
 		switch {
 		case r.Mode != "vm":
 			return fmt.Errorf("relay.pre_claim_address is a vm-mode relay's, and this relay's mode is %q", r.Mode)
-		case r.Link != "ip" || r.BuildLink == nil:
+		// A qemu relay's build link is its guest's NIC on either kind of
+		// link, and the harness addresses it on neither.
+		case (r.Link != "ip" && f.Launcher != "qemu") || r.BuildLink == nil:
 			return errors.New("relay.pre_claim_address = false is for a relay on an \"ip\" link with a build_link, the build interface that a claim with one addresses")
 		}
 	}
@@ -557,6 +571,9 @@ func (f File) checkQEMU() error {
 	if q.MemoryMiB <= 0 {
 		return errors.New("qemu.memory_mib is missing; every key of [qemu] is required, with no default: the guest's memory in MiB, above 0")
 	}
+	if q.InitrdAddr != nil && *q.InitrdAddr <= 0 {
+		return fmt.Errorf("qemu.initrd_addr %d is not a guest address, which is above 0", *q.InitrdAddr)
+	}
 	if err := checkText("qemu.binary", q.Binary, nil); err != nil {
 		return err
 	}
@@ -572,8 +589,6 @@ func (f File) checkQEMU() error {
 		return fmt.Errorf("qemu.ready %q is not a regular expression: %w", q.Ready, err)
 	}
 	switch {
-	case r.Link != "ip":
-		return errors.New("a qemu relay's relay.link is \"ip\": its build link is the guest's first NIC")
 	case r.BuildLink == nil:
 		return errors.New("a qemu relay needs relay.build_link: the harness cannot assign a guest's address, so address_by_launcher is not one it can have")
 	case r.HasPreClaimAddress():

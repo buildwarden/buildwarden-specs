@@ -2,8 +2,8 @@
 // frame link brings: the build environment on a relay's frame link, and on
 // the other end of an in-memory frame pipe whatever the harness puts there.
 // It is gVisor's TCP/IP stack with IPv4, ARP, ICMP, TCP and UDP, on one
-// Ethernet interface whose frames are read from and written to a net.Conn
-// that carries one frame per datagram (memnet.Frames, or the socket of a
+// Ethernet interface whose frames are read from and written to a link that
+// carries one frame per read and write (memnet.Frames, or the socket of a
 // relay's frame link). Its sockets are an attach.Network, so the harness's
 // roles use it as they use any other network.
 //
@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"strconv"
@@ -82,7 +83,7 @@ func (c Config) check() error {
 // Stack is one network stack on one frame link.
 type Stack struct {
 	cfg  Config
-	link net.Conn
+	link io.ReadWriteCloser
 	ep   *channel.Endpoint
 	s    *stack.Stack
 
@@ -94,7 +95,7 @@ type Stack struct {
 
 // New makes a stack on link, which it owns from then on: Close closes it.
 // The stack reads every frame link carries and sends its own on it.
-func New(link net.Conn, cfg Config) (*Stack, error) {
+func New(link io.ReadWriteCloser, cfg Config) (*Stack, error) {
 	if err := cfg.check(); err != nil {
 		return nil, err
 	}

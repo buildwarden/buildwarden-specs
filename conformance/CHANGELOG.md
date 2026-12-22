@@ -7,6 +7,32 @@ line of `go.work` to it.
 
 ## v0.3.0
 
+- The `qemu` launcher boots a relay that is not Linux, a unikernel, too, and
+  on a `frames` link:
+  - a `qemu` relay's `relay.link` may be `frames`, with `pre_claim_address =
+    false` as on an `ip` link. The guest's build NIC is then the relay's end
+    of the datagram socket pair, and `attach.Instance.Frames` gives the
+    other;
+  - `qemu.append` takes `{upstream_mask}`, the guest's netmask on its
+    upstream link, and `{build_mac}`, the MAC address of its build NIC;
+  - `qemu.initrd_addr`, optional, is the guest address at which qemu's
+    `guest-loader` device places `initrd`, in place of `-initrd`, which qemu
+    ignores on aarch64 for a kernel that is not Linux's;
+  - every virtio device is a modern one alone (`disable-legacy=on`);
+  - the taps, bridges and veth ends that make a guest's NIC send no frame of
+    their own (no multicast snooping, no IPv6 address), so that the first
+    frame a guest receives on its build link is the build environment's, as
+    `relay-guest-api` GUEST-4 has a relay on a frame link rely on.
+- On darwin, the `qemu` launcher starts a relay on a `frames` link as a
+  process of the host, unprivileged and under HVF, with no fallback. Both
+  NICs are datagram socket pairs, and the upstream links of every VM meet in
+  one network stack of the harness's own, which holds every documentation
+  address at any port: neither an alias of `lo0` nor a `pf` rule is needed.
+  On an `ip` link it is an error: `<file>: on darwin the qemu launcher starts
+  a relay on a frames link only`.
+- `sandbox.Instance.GuestNICs` replaces `Taps`, since a guest's NIC is no
+  longer always a tap, and `netstack.New` takes any `io.ReadWriteCloser` that
+  carries a frame per read and write.
 - On darwin, the `exec` launcher starts a relay on a `frames` link as a
   process of the host, with no sandbox: its end of a datagram socket pair
   as its file descriptor 3, its claim endpoint on a free port of
@@ -118,7 +144,7 @@ line of `go.work` to it.
   ready when a line of its serial console, which is its log, matches
   `ready` and then its claim endpoint accepts a connection, both within the
   sandbox's start limit. It needs root, as `oci` does.
-  A qemu relay's link is `ip`, with a `build_link`, and it declares
+  A qemu relay has a `build_link`, and it declares
   `no_resolver_config` and `pre_claim_address = false`.
 - `[relay] pre_claim_address = false` declares that a vm-mode relay's build
   interface holds no address before the claim: the sandbox puts none on

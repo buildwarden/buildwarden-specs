@@ -2,6 +2,7 @@ package launch
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -48,7 +49,7 @@ func TestQEMUArgv(t *testing.T) {
 	v := map[string]string{"token": "abc", "upstream_addr": "100.64.0.5", "upstream_prefix": "30", "upstream_gw": "100.64.0.6"}
 	dir := filepath.Dir(f.Path)
 	for _, tt := range []struct{ accel, cpu string }{{"kvm", "host"}, {"tcg", "max"}} {
-		got, err := qemuArgv(f, tt.accel, v)
+		got, err := qemuArgv(f, "linux", tt.accel, v)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,17 +59,71 @@ func TestQEMUArgv(t *testing.T) {
 			"-kernel", filepath.Join(dir, "appliance/vmlinuz"), "-initrd", "/abs/initramfs",
 			"-append", "console=ttyS0 warden.nat_ip=100.64.0.5 warden.nat_prefix=30 warden.nat_gw=100.64.0.6 warden.claim_token=abc",
 			"-nodefaults", "-no-user-config", "-display", "none", "-serial", "stdio", "-no-reboot",
-			"-device", "virtio-rng-pci",
-			"-netdev", "tap,id=n0,fd=3", "-device", "virtio-net-pci,netdev=n0,mac=52:54:00:62:77:01,romfile=",
-			"-netdev", "tap,id=n1,fd=4", "-device", "virtio-net-pci,netdev=n1,mac=52:54:00:62:77:02,romfile=",
+			"-device", "virtio-rng-pci,disable-legacy=on",
+			"-netdev", "tap,id=n0,fd=3", "-device", "virtio-net-pci,netdev=n0,mac=52:54:00:62:77:01,romfile=,disable-legacy=on",
+			"-netdev", "tap,id=n1,fd=4", "-device", "virtio-net-pci,netdev=n1,mac=52:54:00:62:77:02,romfile=,disable-legacy=on",
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%s:\n got %q\nwant %q", tt.accel, got, want)
 		}
 	}
 	delete(v, "token")
-	if _, err := qemuArgv(f, "kvm", v); err == nil || !strings.Contains(err.Error(), "qemu.append: {token} has no value") {
+	if _, err := qemuArgv(f, "linux", "kvm", v); err == nil || !strings.Contains(err.Error(), "qemu.append: {token} has no value") {
 		t.Errorf("a start with no token: %v", err)
+	}
+}
+
+// onFrames is the text of a qemu relay's file on a frames link.
+func onFrames(text string) string {
+	return strings.Replace(text, `link = "ip"`, `link = "frames"`, 1)
+}
+
+// On a frames link the build NIC is the inherited socket, and on darwin the
+// upstream NIC is one too; the CPU is the host's under HVF.
+func TestQEMUArgvLinks(t *testing.T) {
+	const tap, dgram = "tap,id=n%d,fd=%d", "dgram,id=n%d,local.type=fd,local.str=%d"
+	v := map[string]string{"token": "abc", "upstream_addr": "100.64.0.5", "upstream_prefix": "30", "upstream_gw": "100.64.0.6"}
+	for _, tt := range []struct {
+		name, text, goos, accel, cpu string
+		netdevs                      [2]string
+	}{
+		{"ip on linux", qemuRelayFile, "linux", "kvm", "host", [2]string{tap, tap}},
+		{"frames on linux", onFrames(qemuRelayFile), "linux", "tcg", "max", [2]string{dgram, tap}},
+		{"frames on darwin", onFrames(qemuRelayFile), "darwin", "hvf", "host", [2]string{dgram, dgram}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			argv, err := qemuArgv(parse(t, tt.text), tt.goos, tt.accel, v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var netdevs []string
+			for i, a := range argv {
+				if a == "-netdev" {
+					netdevs = append(netdevs, argv[i+1])
+				}
+			}
+			want := []string{fmt.Sprintf(tt.netdevs[0], 0, 3), fmt.Sprintf(tt.netdevs[1], 1, 4)}
+			if !slices.Equal(netdevs, want) {
+				t.Errorf("the NICs are %q, want %q", netdevs, want)
+			}
+			if i := slices.Index(argv, "-cpu"); argv[i+1] != tt.cpu {
+				t.Errorf("the CPU is %q, want %q", argv[i+1], tt.cpu)
+			}
+		})
+	}
+}
+
+// With initrd_addr the file is guest-loader's and -initrd is not given; its
+// path's commas do not end the option.
+func TestQEMUArgvInitrdAddr(t *testing.T) {
+	text := strings.NewReplacer("memory_mib = 256", "memory_mib = 256\ninitrd_addr = 0x48000000", "/abs/initramfs", "/a,b/relay").Replace(qemuRelayFile)
+	v := map[string]string{"token": "abc", "upstream_addr": "100.64.0.5", "upstream_prefix": "30", "upstream_gw": "100.64.0.6"}
+	argv, err := qemuArgv(parse(t, text), "linux", "tcg", v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "guest-loader,addr=0x48000000,initrd=/a,,b/relay"; !slices.Contains(argv, want) || slices.Contains(argv, "-initrd") {
+		t.Errorf("got %q, want the device %q and no -initrd", argv, want)
 	}
 }
 

@@ -29,6 +29,7 @@ func addLinkRoute(string, netip.Prefix) error   { return errNotLinux }
 func addLocalRoute(netip.Prefix) error          { return errNotLinux }
 func delLink(string) error                      { return errNotLinux }
 func addBridge(string) error                    { return errNotLinux }
+func noIPv6Address(string) error                { return errNotLinux }
 func setMaster(string, string) error            { return errNotLinux }
 func openTap(string) (*os.File, error)          { return nil, errNotLinux }
 

@@ -28,11 +28,13 @@
 // descriptor 3, and the harness keeps the other.
 //
 // A qemu relay is a guest of a VM that runs in the relay's namespace. There
-// the relay's end of each link holds no address and is a port of a bridge,
-// with a tap (GuestBridges, GuestTaps), the build link's first: the taps are
-// the guest's NICs (Taps), and the guest holds the relay's upstream address
-// (Upstream), which serves its claim endpoint. The namespace has no
-// default route of the sandbox's: the guest has its own.
+// the relay's end of each veth link holds no address and is a port of a
+// bridge, with a tap (GuestBridges, GuestTaps), the build link's first. The
+// guest's NICs (GuestNICs) are the taps, or, for a "frames" build link, the
+// relay's end of its socket pair and the upstream link's tap. The guest
+// holds the relay's upstream address (Upstream), which serves its claim
+// endpoint. The namespace has no default route of the sandbox's: the guest
+// has its own.
 //
 // A target that declares pre_claim_address = false has no address put on
 // the relay's end of its build link: it holds none before the claim.
@@ -63,6 +65,6 @@
 // (Reexec). A sandbox that cannot be
 // built is an error that names what is missing, never a skip. On other
 // operating systems New is an error. On darwin package launch starts an
-// exec relay on a frames link as a process of the host instead, and refuses
-// every other relay a launcher starts.
+// exec or a qemu relay on a frames link as a process of the host instead,
+// and refuses every other relay a launcher starts.
 package sandbox

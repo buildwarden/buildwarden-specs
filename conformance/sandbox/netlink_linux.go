@@ -21,6 +21,9 @@ import (
 // vethInfoPeer is VETH_INFO_PEER of linux/veth.h.
 const vethInfoPeer = 1
 
+// addrGenModeNone is IN6_ADDR_GEN_MODE_NONE of linux/if_link.h.
+const addrGenModeNone = 1
+
 // linkUp sets the interface name up.
 func linkUp(name string) error {
 	ifi, err := net.InterfaceByName(name)
@@ -61,12 +64,31 @@ func addVeth(name, peer string, peerNS *os.File) error {
 	return request(unix.RTM_NEWLINK, unix.NLM_F_CREATE|unix.NLM_F_EXCL, m)
 }
 
-// addBridge creates the bridge name.
+// addBridge creates the bridge name. It does not snoop multicast, for which
+// it would join a group and say so on its ports.
 func addBridge(name string) error {
+	info := attr(unix.IFLA_INFO_KIND, []byte("bridge"))
+	info = append(info, attr(unix.IFLA_INFO_DATA, attr(unix.IFLA_BR_MCAST_SNOOPING, []byte{0}))...)
 	m := ifInfo(0, 0, 0)
 	m = append(m, attr(unix.IFLA_IFNAME, cstring(name))...)
-	m = append(m, attr(unix.IFLA_LINKINFO, attr(unix.IFLA_INFO_KIND, []byte("bridge")))...)
+	m = append(m, attr(unix.IFLA_LINKINFO, info)...)
 	return request(unix.RTM_NEWLINK, unix.NLM_F_CREATE|unix.NLM_F_EXCL, m)
+}
+
+// noIPv6Address keeps the interface name from taking an IPv6 link-local
+// address when it is set up, and from sending what announces one. A kernel
+// without IPv6 gives none anyway.
+func noIPv6Address(name string) error {
+	ifi, err := net.InterfaceByName(name)
+	if err != nil {
+		return err
+	}
+	inet6 := attr(unix.AF_INET6, attr(unix.IFLA_INET6_ADDR_GEN_MODE, []byte{addrGenModeNone}))
+	err = request(unix.RTM_NEWLINK, 0, append(ifInfo(ifi.Index, 0, 0), attr(unix.IFLA_AF_SPEC, inet6)...))
+	if errors.Is(err, unix.EAFNOSUPPORT) {
+		return nil
+	}
+	return err
 }
 
 // setMaster makes the interface name a port of the bridge master.

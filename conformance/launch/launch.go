@@ -6,13 +6,13 @@
 // runs as a process of this host; the exec and oci launchers for a relay,
 // which start each instance in the Linux sandbox (package sandbox), an exec
 // relay as a process and an oci relay as a container of the runtime the file
-// names; on darwin, which has no sandbox, the exec launcher for a relay on
-// a frames link alone, which starts each instance as a process of this host
-// (an alias of loopback holding each upstream address), any other relay a
-// launcher starts being an error there; the qemu launcher for a relay's VM
-// image, which boots each instance as a VM in the sandbox's relay
-// namespace; the external launcher for a
-// relay; and, for a relay's release,
+// names; the qemu launcher for a relay's VM image, which boots each instance
+// as a VM in the sandbox's relay namespace; on darwin, which has no sandbox,
+// the exec and qemu launchers for a relay on a frames link alone, which
+// start each instance as a process of this host (an exec relay's upstream
+// addresses being aliases of loopback, and a VM's upstream NIC being on the
+// harness's own network stack), any other relay a launcher starts being an
+// error there; the external launcher for a relay; and, for a relay's release,
 // which is files and not a running component, an attachment that reads its
 // source and starts its binary for this host in the sandbox. A collector by
 // oci and a
