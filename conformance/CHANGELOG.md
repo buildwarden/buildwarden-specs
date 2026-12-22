@@ -18,17 +18,11 @@ line of `go.work` to it.
   - `qemu.initrd_addr`, optional, is the guest address at which qemu's
     `guest-loader` device places `initrd`, in place of `-initrd`, which qemu
     ignores on aarch64 for a kernel that is not Linux's;
-  - every virtio device is a modern one alone (`disable-legacy=on`), and the
-    guest's two NICs, in slots 1 and 3, share no interrupt line;
+  - every virtio device is a modern one alone (`disable-legacy=on`);
   - the taps, bridges and veth ends that make a guest's NIC send no frame of
     their own (no multicast snooping, no IPv6 address), so that the first
     frame a guest receives on its build link is the build environment's, as
     `relay-guest-api` GUEST-4 has a relay on a frame link rely on.
-- Under TCG, the `qemu` launcher's x86_64 CPU is `max` without the SHA
-  extensions (`-cpu max,-sha-ni`): qemu runs their instructions without the
-  fault a kernel that switches vector registers lazily needs, which corrupted
-  a unikernel's digests, and so its TLS, at random. Under KVM the CPU is the
-  host's, as before.
 - `buildenv.Env.ExchangeWithin` is `Exchange` with a time limit of the
   case's own.
 - On darwin, the `qemu` launcher starts a relay on a `frames` link as a

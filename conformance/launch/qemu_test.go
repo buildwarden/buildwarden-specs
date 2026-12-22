@@ -48,7 +48,7 @@ func TestQEMUArgv(t *testing.T) {
 	f := parse(t, qemuRelayFile)
 	v := map[string]string{"token": "abc", "upstream_addr": "100.64.0.5", "upstream_prefix": "30", "upstream_gw": "100.64.0.6"}
 	dir := filepath.Dir(f.Path)
-	for _, tt := range []struct{ accel, cpu string }{{"kvm", "host"}, {"tcg", "max,-sha-ni"}} {
+	for _, tt := range []struct{ accel, cpu string }{{"kvm", "host"}, {"tcg", "max"}} {
 		got, err := qemuArgv(f, "linux", tt.accel, v)
 		if err != nil {
 			t.Fatal(err)
@@ -59,9 +59,9 @@ func TestQEMUArgv(t *testing.T) {
 			"-kernel", filepath.Join(dir, "appliance/vmlinuz"), "-initrd", "/abs/initramfs",
 			"-append", "console=ttyS0 warden.nat_ip=100.64.0.5 warden.nat_prefix=30 warden.nat_gw=100.64.0.6 warden.claim_token=abc",
 			"-nodefaults", "-no-user-config", "-display", "none", "-serial", "stdio", "-no-reboot",
-			"-device", "virtio-rng-pci,disable-legacy=on,addr=2",
-			"-netdev", "tap,id=n0,fd=3", "-device", "virtio-net-pci,netdev=n0,mac=52:54:00:62:77:01,romfile=,disable-legacy=on,addr=1",
-			"-netdev", "tap,id=n1,fd=4", "-device", "virtio-net-pci,netdev=n1,mac=52:54:00:62:77:02,romfile=,disable-legacy=on,addr=3",
+			"-device", "virtio-rng-pci,disable-legacy=on",
+			"-netdev", "tap,id=n0,fd=3", "-device", "virtio-net-pci,netdev=n0,mac=52:54:00:62:77:01,romfile=,disable-legacy=on",
+			"-netdev", "tap,id=n1,fd=4", "-device", "virtio-net-pci,netdev=n1,mac=52:54:00:62:77:02,romfile=,disable-legacy=on",
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%s:\n got %q\nwant %q", tt.accel, got, want)
@@ -88,9 +88,7 @@ func TestQEMUArgvLinks(t *testing.T) {
 		netdevs                      [2]string
 	}{
 		{"ip on linux", qemuRelayFile, "linux", "kvm", "host", [2]string{tap, tap}},
-		{"frames on linux", onFrames(qemuRelayFile), "linux", "tcg", "max,-sha-ni", [2]string{dgram, tap}},
-		// The flag is an x86_64 CPU's alone: another refuses to start with it.
-		{"an emulated aarch64", strings.Replace(qemuRelayFile, "qemu-system-x86_64", "/opt/qemu-system-aarch64", 1), "linux", "tcg", "max", [2]string{tap, tap}},
+		{"frames on linux", onFrames(qemuRelayFile), "linux", "tcg", "max", [2]string{dgram, tap}},
 		{"frames on darwin", onFrames(qemuRelayFile), "darwin", "hvf", "host", [2]string{dgram, dgram}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

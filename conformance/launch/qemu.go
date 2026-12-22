@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -202,19 +201,6 @@ func hostAccel() (accel, why string) {
 	return "kvm", "/dev/kvm opens"
 }
 
-// emulatedCPU is the CPU that the qemu program binary emulates under TCG: its
-// most capable model, without the SHA extensions on x86_64. There qemu (seen
-// in 8.2.2) runs the SHA-256 instructions without the device-not-available
-// fault that a kernel switching the vector registers lazily, as Hermit's
-// does, waits for. A thread preempted in a digest then goes on with another
-// thread's registers, and TLS fails at random. Other CPUs have no such flag.
-func emulatedCPU(binary string) string {
-	if strings.HasSuffix(filepath.Base(binary), "x86_64") {
-		return "max,-sha-ni"
-	}
-	return "max"
-}
-
 // qemuArgv is the qemu command line that boots the file's image on a host of
 // the system goos with the accelerator accel and the kernel command line's
 // placeholders at v: the image's kernel and initramfs booted directly, with
@@ -227,16 +213,8 @@ func emulatedCPU(binary string) string {
 // ipxe-qemu is only recommended on arm64). Each virtio device is a modern
 // one alone: a transitional one, qemu's default on some machines, needs a
 // driver for the interface that preceded virtio 1.0, which a kernel other
-// than Linux may not have. The NICs sit in slots 1 and 3, so that no
-// interrupt line is shared between them: q35's firmware gives slots 2 and 3
-// one line, and 1 and 4 the other, and a kernel that takes a PCI line as
-// edge-triggered, as Hermit's does, loses the interrupts of both for good
-// when they overlap on it. Neither sits past slot 3, where Hermit's aarch64
-// kernel finds a device of the virt machine no interrupt: it does not apply
-// the mask of the devicetree's interrupt map, which lists the first four
-// slots. The entropy device, in slot 2, shares the upstream NIC's line on
-// q35 and interrupts only when it is asked. The CPU is the host's under KVM
-// and HVF, and emulatedCPU's under TCG, each of which runs the guest's
+// than Linux may not have. The CPU is the host's under KVM and HVF and
+// qemu's most capable model under TCG, each of which runs the guest's
 // architecture's kernel.
 func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string, error) {
 	q := f.QEMU
@@ -244,9 +222,9 @@ func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string,
 	if err != nil {
 		return nil, fmt.Errorf("qemu.append: %w", err)
 	}
-	cpu := "host"
-	if accel == "tcg" {
-		cpu = emulatedCPU(q.Binary)
+	cpu := "max"
+	if accel != "tcg" {
+		cpu = "host"
 	}
 	initrd := []string{"-initrd", program(f, q.Initrd)}
 	if q.InitrdAddr != nil {
@@ -263,7 +241,7 @@ func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string,
 	argv = append(argv,
 		"-append", appendLine,
 		"-nodefaults", "-no-user-config", "-display", "none", "-serial", "stdio", "-no-reboot",
-		"-device", "virtio-rng-pci,disable-legacy=on,addr=2",
+		"-device", "virtio-rng-pci,disable-legacy=on",
 	)
 	for i, mac := range sandbox.GuestMACs {
 		id := "n" + strconv.Itoa(i)
@@ -273,7 +251,7 @@ func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string,
 		}
 		argv = append(argv,
 			"-netdev", netdev,
-			"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,mac=%s,romfile=,disable-legacy=on,addr=%d", id, mac, 1+2*i))
+			"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,mac=%s,romfile=,disable-legacy=on", id, mac))
 	}
 	return argv, nil
 }
