@@ -18,7 +18,8 @@ line of `go.work` to it.
   - `qemu.initrd_addr`, optional, is the guest address at which qemu's
     `guest-loader` device places `initrd`, in place of `-initrd`, which qemu
     ignores on aarch64 for a kernel that is not Linux's;
-  - every virtio device is a modern one alone (`disable-legacy=on`);
+  - every virtio device is a modern one alone (`disable-legacy=on`), and the
+    guest's two NICs, in slots 2 and 4, share no interrupt line;
   - the taps, bridges and veth ends that make a guest's NIC send no frame of
     their own (no multicast snooping, no IPv6 address), so that the first
     frame a guest receives on its build link is the build environment's, as

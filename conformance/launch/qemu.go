@@ -213,7 +213,12 @@ func hostAccel() (accel, why string) {
 // ipxe-qemu is only recommended on arm64). Each virtio device is a modern
 // one alone: a transitional one, qemu's default on some machines, needs a
 // driver for the interface that preceded virtio 1.0, which a kernel other
-// than Linux may not have. The CPU is the host's under KVM and HVF and
+// than Linux may not have. The NICs sit in slots 2 and 4, so that no
+// interrupt line is shared between them: q35's firmware gives slots 2 and 3
+// one line, and a kernel that takes a PCI line as edge-triggered, as Hermit's
+// does, loses the interrupts of both for good when they overlap on it. The
+// entropy device, first and so in slot 1, shares the upstream NIC's line on
+// q35 and interrupts only when it is asked. The CPU is the host's under KVM and HVF and
 // qemu's most capable model under TCG, each of which runs the guest's
 // architecture's kernel.
 func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string, error) {
@@ -251,7 +256,7 @@ func qemuArgv(f target.File, goos, accel string, v map[string]string) ([]string,
 		}
 		argv = append(argv,
 			"-netdev", netdev,
-			"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,mac=%s,romfile=,disable-legacy=on", id, mac))
+			"-device", fmt.Sprintf("virtio-net-pci,netdev=%s,mac=%s,romfile=,disable-legacy=on,addr=%d", id, mac, 2+2*i))
 	}
 	return argv, nil
 }
