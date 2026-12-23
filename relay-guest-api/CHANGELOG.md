@@ -54,8 +54,9 @@ it will be released as.
   is unchanged.
 - The cases for GUEST-4 to GUEST-7 are not applicable to a target that
   declares `kernel_interface`: its relay's own kernel reads the frame link,
-  and the relay serves that kernel's interface (GUEST-2). No requirement
-  changes, and no other target. The suite needs the harness at
+  and the relay serves that kernel's interface. So GUEST-2's case applies to
+  it, and the DNS cases ask over TCP too (GUEST-12), as on an `ip` link. No
+  requirement changes, and no other target. The suite needs the harness at
   `conformance/v0.3.0-dev.4`.
 
 ## v0.1.0

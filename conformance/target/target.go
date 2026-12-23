@@ -112,9 +112,10 @@
 // kernel, Linux's in a VM image, and the relay serves that kernel's
 // interface. The requirements on a relay that reads the frames
 // (relay-guest-api GUEST-4 to GUEST-7) are then not ones it has, and their
-// cases are not applicable; every other case runs as on any frames link. It
-// is an error on an "ip" link, which is a kernel interface already. Its
-// default is false.
+// cases are not applicable, and those on a relay on a kernel interface
+// (GUEST-2, and DNS over TCP, GUEST-12) are: their cases run as on an "ip"
+// link. Every other case runs as on any frames link. It is an error on an
+// "ip" link, which is a kernel interface already. Its default is false.
 //
 // A relay target whose launcher is exec or oci is started in the Linux
 // sandbox (package sandbox), or on darwin, an exec relay on a frames link
@@ -283,7 +284,8 @@ type Relay struct {
 	PreClaimAddress *bool `toml:"pre_claim_address"`
 	// KernelInterface declares that the relay serves an interface of its
 	// own kernel although its build link is a frames link: that kernel
-	// reads the frames, not the relay (relay-guest-api GUEST-4 to GUEST-7).
+	// reads the frames, not the relay (relay-guest-api GUEST-2, and not
+	// GUEST-4 to GUEST-7).
 	KernelInterface bool `toml:"kernel_interface"`
 }
 

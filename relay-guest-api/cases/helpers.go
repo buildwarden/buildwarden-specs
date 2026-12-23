@@ -229,12 +229,22 @@ func readsFrames(d target.Declared) string {
 	return ""
 }
 
-// onInterface is the Applies of a case for a kernel interface only.
+// servesInterface reports whether the relay serves a kernel interface: its
+// build link is one, or it declares kernel_interface, an interface of its own
+// kernel behind a frame link. The link alone says only how the harness
+// reaches the relay, not which of the two the document's requirements hold it
+// to.
+func servesInterface(d target.Declared) bool {
+	return d.Link == buildenv.IP || d.KernelInterface
+}
+
+// onInterface is the Applies of a case for a relay on a kernel interface
+// only.
 func onInterface(d target.Declared) string {
-	if d.Link == buildenv.IP {
+	if servesInterface(d) {
 		return ""
 	}
-	return "the relay's build link is a frame link, not a kernel interface"
+	return "the relay reads its frame link itself, and serves no kernel interface"
 }
 
 // proxied sends GET / with host in Host, and Connection: close, to the
