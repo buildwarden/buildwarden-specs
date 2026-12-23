@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -192,6 +193,9 @@ func (g *Guest) Configure(_ context.Context, c *Claim) error {
 	case ModeContainer:
 		if c.BuildLink != nil {
 			return Refused("build_link: a container-mode relay's address is the one its container was given")
+		}
+		if c.UpstreamAllow != nil {
+			return Refused("upstream_allow: a container-mode relay refuses no address, so it takes no exceptions")
 		}
 		g.link, g.guest = *firstIPv4(g.cfg.Interface), netip.Addr{}
 	}
@@ -389,20 +393,23 @@ func (g *Guest) serveCaptured(c net.Conn) {
 
 // refused says whether the relay refuses to connect to a on the build's
 // behalf (GUEST-46, CLAIM-41): in vm and host mode every address of the
-// build link; in host mode also loopback, unspecified, private and
-// link-local addresses and the cloud metadata addresses.
+// build link, and, but for the claim's exceptions (CLAIM-56), loopback,
+// unspecified, private and link-local addresses and the cloud metadata
+// addresses.
 func (g *Guest) refused(a netip.Addr) bool {
 	a = a.Unmap()
 	g.mu.Lock()
-	link := g.link.Masked()
+	link, allow := g.link.Masked(), g.session.claim.UpstreamAllow
 	g.mu.Unlock()
-	switch g.cfg.Mode {
-	case ModeContainer:
+	switch {
+	case g.cfg.Mode == ModeContainer:
 		return false
-	case ModeVM:
-		return link.Contains(a)
+	case link.Contains(a):
+		return true
+	case slices.ContainsFunc(allow, func(p netip.Prefix) bool { return p.Contains(a) }):
+		return false
 	}
-	return link.Contains(a) || a.IsLoopback() || a.IsUnspecified() || a.IsPrivate() ||
+	return a.IsLoopback() || a.IsUnspecified() || a.IsPrivate() ||
 		a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
 		a == netip.AddrFrom4([4]byte{169, 254, 169, 254}) || a == netip.AddrFrom4([4]byte{100, 100, 100, 200})
 }

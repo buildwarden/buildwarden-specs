@@ -335,16 +335,24 @@ func TestRefusedUpstreams(t *testing.T) {
 	for _, tc := range []struct {
 		mode, host string
 	}{
+		// 10.1.2.3 stands beside the claim's exceptions, and the build link
+		// inside one: neither is excepted (relay-claim CLAIM-56).
 		{relay.ModeHost, "10.1.2.3"},
 		{relay.ModeHost, "127.0.0.1"},
 		{relay.ModeHost, "169.254.169.254"},
 		{relay.ModeHost, "100.100.100.200"},
 		{relay.ModeHost, "10.100.0.2"},
 		{relay.ModeVM, "10.100.0.2"},
+		{relay.ModeVM, "10.1.2.3"},
+		{relay.ModeVM, "127.0.0.1"},
+		{relay.ModeVM, "169.254.169.254"},
+		{relay.ModeVM, "100.100.100.200"},
 	} {
 		t.Run(tc.mode+" "+tc.host, func(t *testing.T) {
 			t.Parallel()
-			c := claim(t, tc.mode, nil)
+			c := claim(t, tc.mode, func(cfg *claimant.Config) {
+				cfg.UpstreamAllow = []string{"10.1.2.4", "10.100.0.0/16"}
+			})
 			// The address is served upstream, so that only the relay's
 			// refusal stops the request.
 			ln, err := network(t, c.a, attach.Upstream).Listen(testCtx(t), "tcp", tc.host+":80")
@@ -381,6 +389,29 @@ func TestRefusedUpstreams(t *testing.T) {
 			t.Errorf("the origin was sent %d requests", n)
 		}
 	})
+	for _, mode := range []string{relay.ModeHost, relay.ModeVM} {
+		t.Run(mode+" reaches an address upstream_allow lists", func(t *testing.T) {
+			t.Parallel()
+			c := claim(t, mode, func(cfg *claimant.Config) { cfg.UpstreamAllow = []string{"10.1.2.0/24"} })
+			ln, err := network(t, c.a, attach.Upstream).Listen(testCtx(t), "tcp", "10.1.2.3:80")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			go func() {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				_, _ = http.ReadRequest(bufio.NewReader(conn))
+				_, _ = io.WriteString(conn, "HTTP/1.1 204 No Content\r\n\r\n")
+				_ = conn.Close()
+			}()
+			if status, _, body := c.doHost(t, "http://"+originAddr.String()+"/", "10.1.2.3"); status != 204 {
+				t.Errorf("%d %q, want the upstream's 204; the relay's log:\n%s", status, body, c.in.Log())
+			}
+		})
+	}
 	t.Run("container mode refuses none", func(t *testing.T) {
 		t.Parallel()
 		c := claim(t, relay.ModeContainer, nil)

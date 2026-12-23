@@ -6,10 +6,11 @@
 // One Sandbox belongs to one attachment. It holds the harness's namespace,
 // where the harness's roles listen and dial on the claim side and the
 // upstream, and in which every address of the documentation ranges is local
-// (HarnessRanges): a case starts its resolvers on port 53 and its origins on
-// 80 and 443 at any of them, as package upstream allows, and a host-mode
-// relay, which refuses to dial loopback, private and link-local addresses,
-// reaches them. Each Instance is one start of the relay and has namespaces of
+// (HarnessRanges), as is every address of a private range in which nothing
+// listens: a case starts its resolvers on port 53 and its origins on
+// 80 and 443 at any of them, as package upstream allows, and a relay
+// with a build link, which refuses to dial loopback, private and link-local
+// addresses, reaches them. Each Instance is one start of the relay and has namespaces of
 // its own:
 //
 //   - the relay's, holding its build link (when the link is "ip") and then

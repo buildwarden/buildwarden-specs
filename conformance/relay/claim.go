@@ -53,6 +53,10 @@ type Claim struct {
 	// are the servers the relay resolves through (CLAIM-31, CLAIM-32).
 	UpstreamDNS []netip.Addr
 	Resolvers   []netip.Addr
+	// UpstreamAllow are the claim's exceptions to the addresses the relay
+	// refuses upstream, an address as its /32, or nil when it has none
+	// (CLAIM-56).
+	UpstreamAllow []netip.Prefix
 	// BuildTimeout is the claim's build_timeout_seconds, or 0 when it has
 	// none (CLAIM-55).
 	BuildTimeout time.Duration
@@ -196,14 +200,14 @@ func bytesField(m member, where string) ([]byte, error) {
 }
 
 var (
-	claimFields       = []string{"collector_url", "collector_token", "capture_mode", "upstream_ca_certs", "environment", "build_link", "upstream_dns", "build_timeout_seconds"}
+	claimFields       = []string{"collector_url", "collector_token", "capture_mode", "upstream_ca_certs", "environment", "build_link", "upstream_dns", "build_timeout_seconds", "upstream_allow"}
 	environmentFields = []string{"type", "payload", "metadata"}
 	buildLinkFields   = []string{"prefix", "relay", "guest"}
 )
 
 // decode reads a claim's body and checks every rule of relay-claim that is
-// answered 400 "invalid claim: ..." (CLAIM-18 to CLAIM-30), in the order of
-// the field table. tunnel says whether the relay has accepted a tunnel.
+// answered 400 "invalid claim: ..." (CLAIM-18 to CLAIM-30, CLAIM-55,
+// CLAIM-56), in the order of the field table. tunnel says whether the relay has accepted a tunnel.
 func decode(body []byte, tunnel bool) (*Claim, error) {
 	if len(body) > MaxClaim {
 		return nil, invalid("the body is over %d bytes", MaxClaim)
@@ -213,7 +217,7 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 		return nil, err
 	}
 	c := &Claim{CaptureMode: CaptureNone}
-	var link, dns *member
+	var link, dns, allow *member
 	rootsSent := false
 	for i := range members {
 		m := members[i]
@@ -242,6 +246,8 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 			dns = &members[i]
 		case "build_timeout_seconds":
 			c.BuildTimeout, err = buildTimeout(m)
+		case "upstream_allow":
+			allow = &members[i]
 		}
 		if err != nil {
 			return nil, err
@@ -263,6 +269,11 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 	}
 	if dns != nil {
 		if c.UpstreamDNS, err = upstreamDNS(*dns, c.BuildLink); err != nil {
+			return nil, err
+		}
+	}
+	if allow != nil {
+		if c.UpstreamAllow, err = upstreamAllow(*allow, c.BuildLink); err != nil {
 			return nil, err
 		}
 	}
@@ -454,6 +465,50 @@ func upstreamDNS(m member, link *BuildLink) ([]netip.Addr, error) {
 			return nil, invalid("upstream_dns: %s is inside the build link %s", a, link.Prefix)
 		}
 		out = append(out, a)
+	}
+	return out, nil
+}
+
+// allowable are the networks an exception may lie in, private and
+// link-local, and the metadata address outside them (CLAIM-56).
+var allowable = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("100.100.100.200/32"),
+}
+
+// within says whether p lies wholly inside q.
+func within(p, q netip.Prefix) bool { return p.Bits() >= q.Bits() && q.Contains(p.Addr()) }
+
+// upstreamAllow checks CLAIM-56's rules, whatever the relay's mode.
+func upstreamAllow(m member, link *BuildLink) ([]netip.Prefix, error) {
+	bad := func(format string, a ...any) error { return invalid("upstream_allow: "+format, a...) }
+	entries, err := texts(m, "")
+	if err != nil {
+		return nil, bad("not an array of strings")
+	}
+	if len(entries) == 0 {
+		return nil, bad("the list is empty")
+	}
+	out := make([]netip.Prefix, 0, len(entries))
+	for _, e := range entries {
+		p, err := netip.ParsePrefix(e)
+		if a, aerr := netip.ParseAddr(e); aerr == nil {
+			p, err = netip.PrefixFrom(a, a.BitLen()), nil
+		}
+		switch {
+		case err != nil || !p.Addr().Is4():
+			return nil, bad("%q is not an IPv4 address or network", e)
+		case p.Masked() != p:
+			return nil, bad("%q is not its own network address", e)
+		case !slices.ContainsFunc(allowable, func(q netip.Prefix) bool { return within(p, q) }):
+			return nil, bad("%q is not a private or link-local address", e)
+		case link != nil && within(p, link.Prefix):
+			return nil, bad("%q is inside the build link %s", e, link.Prefix)
+		}
+		out = append(out, p)
 	}
 	return out, nil
 }

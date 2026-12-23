@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -48,11 +49,11 @@ func TestUpstreamLinks(t *testing.T) {
 }
 
 // TestRanges checks that the parts of the plan do not meet: the harness's
-// ranges are the documentation ranges every upstream server is in, and no
-// link, build address or pre-claim address is in them.
+// ranges are the documentation ranges every upstream server is in and the
+// private range, and no link, build address or pre-claim address is in them.
 func TestRanges(t *testing.T) {
-	if len(HarnessRanges) != len(upstream.DocumentationRanges) {
-		t.Fatalf("HarnessRanges %v, want the documentation ranges %v", HarnessRanges, upstream.DocumentationRanges)
+	if want := append(slices.Clone(upstream.DocumentationRanges), upstream.PrivateRange); !slices.Equal(HarnessRanges, want) {
+		t.Fatalf("HarnessRanges %v, want the documentation ranges and the private range, %v", HarnessRanges, want)
 	}
 	if err := upstream.CheckAddress(UpstreamHarness); err != nil {
 		t.Error(err)

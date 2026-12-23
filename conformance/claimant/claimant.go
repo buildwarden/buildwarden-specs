@@ -58,6 +58,7 @@ type Config struct {
 	Environment     *Environment `json:"environment,omitempty"`
 	BuildLink       *BuildLink   `json:"build_link,omitempty"`
 	UpstreamDNS     []string     `json:"upstream_dns,omitempty"`
+	UpstreamAllow   []string     `json:"upstream_allow,omitempty"`
 }
 
 // Environment is the claim's environment; its byte strings are written in

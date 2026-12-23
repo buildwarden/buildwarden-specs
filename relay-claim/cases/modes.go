@@ -456,6 +456,27 @@ var containerRefusesLink = runner.Case{
 	},
 }
 
+// containerRefusesAllow claims a fresh container-mode relay, its tunnel open,
+// with a valid upstream_allow, which it refuses, since it refuses no address
+// that an entry could except, and then without one.
+var containerRefusesAllow = runner.Case{
+	Name:    "a container-mode relay refuses a claim that carries an upstream_allow",
+	Cites:   []string{"CLAIM-56", "CLAIM-49", "CLAIM-48"},
+	Role:    "relay",
+	Ends:    true,
+	Applies: inMode(relay.ModeContainer),
+	Run: func(t *runner.T) {
+		r := startRelay(t, attach.Params{})
+		r.tunnel(collector.New(collector.Form{}, nil))
+		rep := r.send(r.base().with(claim{"upstream_allow": []string{"10.20.30.80"}}))
+		if refusal(t, "a claim with an upstream_allow", rep, http.StatusBadRequest, "claim refused: ", false) &&
+			!strings.Contains(string(rep.Body), "upstream_allow") {
+			t.Errorf("the refusal %q does not name upstream_allow", rep.Body)
+		}
+		accepted(t, "a claim without upstream_allow after the refusal", r.send(r.base()))
+	},
+}
+
 // insideName is the name the resolver answers with an address inside the
 // build link in noDialIntoLink.
 const insideName = "inside.example"

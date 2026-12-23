@@ -33,6 +33,16 @@ it will be released as.
   integer, after which the relay's CA is valid until the claim plus the
   larger of 24 hours and the timeout, plus an hour; without it, the claim
   plus 25 hours.
+- CLAIM-56 is new: the optional field `upstream_allow`, the private,
+  link-local or metadata addresses, each an IPv4 address or network, that a
+  relay with a build link carries the build's requests to where it would
+  refuse them (`relay-guest-api` GUEST-46). An address inside the build link
+  is never excepted, and a container-mode relay refuses a claim that carries
+  the field. CLAIM-41 points to GUEST-46 for what else a relay refuses. The
+  Go relay knows no such field (Known divergences, N40). New cases: a claim
+  for each rule an entry breaks, one with an entry of each kind that is
+  taken, and container mode's refusal. The suite needs the harness at
+  `conformance/v0.3.0-dev.4`.
 - CLAIM-54 is new: a container-mode relay takes as its address the one
   IPv4 address of the build interface its launch names
   (`relay-release-forms`, FORM-28), and refuses the claim with none or
@@ -52,9 +62,8 @@ it will be released as.
   fetch succeeds and the origin sees no TLS handshake), for a relay that
   declares it reads no resolver configuration, for an `https`
   `collector_url` that fails the start, and for the CA's lifetime. It
-  drops the `upstream_system_ca` cases. It needs the harness at
-  `conformance/v0.3.0-dev.3`, whose target format declares
-  `no_resolver_config`.
+  drops the `upstream_system_ca` cases. It needs a harness whose target
+  format declares `no_resolver_config`.
 - The case for a vm-mode relay's lease (CLAIM-37) checks, for one whose
   build link is a frame link, the lease the build environment took on it.
 - The case for a vm-mode claim without a `build_link` splits on what the

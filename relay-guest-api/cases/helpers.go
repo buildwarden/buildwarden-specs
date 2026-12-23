@@ -71,8 +71,11 @@ func defaultWorld() upstream.World {
 
 // startRelay starts a fresh instance (every case here claims one, and so
 // ends it) and the default world on the attachment's upstream.
-func startRelay(t *runner.T) *relayRun {
-	up, err := upstream.Start(t.Context(), t.Network(attach.Upstream), defaultWorld())
+func startRelay(t *runner.T) *relayRun { return startRelayIn(t, defaultWorld()) }
+
+// startRelayIn is startRelay with an upstream world of the case's own.
+func startRelayIn(t *runner.T, w upstream.World) *relayRun {
+	up, err := upstream.Start(t.Context(), t.Network(attach.Upstream), w)
 	if err != nil {
 		t.Fatalf("the harness's upstream: %v", err)
 	}
@@ -93,10 +96,14 @@ func (r *relayRun) listed() []string {
 // it, the target's build_link when it declares one, and the first two
 // resolvers as upstream_dns; it fails the case unless the relay answers 200
 // with an identity.
-func (r *relayRun) claim() {
+func (r *relayRun) claim() { r.claimAllowing() }
+
+// claimAllowing is claim with allow as the claim's upstream_allow, which is
+// left out where there is none.
+func (r *relayRun) claimAllowing(allow ...string) {
 	t := r.t
 	r.coll = collector.New(collector.Form{}, nil)
-	cfg := claimant.Config{UpstreamDNS: r.listed(), UpstreamCACerts: []string{string(r.up.CA.PEM())}}
+	cfg := claimant.Config{UpstreamDNS: r.listed(), UpstreamAllow: allow, UpstreamCACerts: []string{string(r.up.CA.PEM())}}
 	if l := r.d.BuildLink; l != nil {
 		cfg.BuildLink = &claimant.BuildLink{Prefix: l.Prefix, Relay: l.Relay, Guest: l.Guest}
 	}
@@ -230,7 +237,12 @@ func onInterface(d target.Declared) string {
 // because the reply may be one whose body ends at the connection's close
 // (GUEST-46, GUEST-47).
 func proxied(ctx context.Context, env *buildenv.Env, host string) (*http.Response, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, within)
+	return proxiedWithin(ctx, env, host, within)
+}
+
+// proxiedWithin is proxied with a bound of the case's own.
+func proxiedWithin(ctx context.Context, env *buildenv.Env, host string, bound time.Duration) (*http.Response, []byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	c, err := env.Network().Dial(ctx, "tcp", netip.AddrPortFrom(env.Relay(), 80).String())
 	if err != nil {
