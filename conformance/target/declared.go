@@ -42,6 +42,9 @@ type Declared struct {
 	// no address before the claim (relay-claim CLAIM-38), as a file that
 	// declares pre_claim_address = false does.
 	NoPreClaimAddress bool
+	// KernelInterface says that the relay serves an interface of its own
+	// kernel although Link is "frames": see Relay.
+	KernelInterface bool
 
 	// Attachment, Forms, Capture and ReadBack are a collector's: see
 	// Collector. Capture says that the harness can choose its capture mode.
@@ -105,6 +108,7 @@ func (f File) Declared() Declared {
 		d.Mode, d.Link, d.BuildLink, d.AddressByLauncher, d.Segment = r.Mode, r.Link, r.BuildLink, r.AddressByLauncher, r.Segment
 		d.NoResolverConfig = r.NoResolverConfig
 		d.NoPreClaimAddress = !r.HasPreClaimAddress()
+		d.KernelInterface = r.KernelInterface
 		if f.Launcher == "external" {
 			d.Address = f.External.Address
 			d.ClaimToken = f.External.Token != ""

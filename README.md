@@ -135,7 +135,12 @@ These hold in every specification directory.
   without the `{token}` its command line or env gives it. The package comment of `conformance/target` gives
   the format key by key. A vm-mode relay's `[relay]` may declare
   `pre_claim_address = false`, a build interface that holds no address
-  before the claim, which the sandbox then gives it. This harness release
+  before the claim, which the sandbox then gives it. A relay on a `frames`
+  link may declare `kernel_interface = true` (by default false): its own
+  kernel reads the frames and the relay serves that kernel's interface, as
+  in a Linux VM image, so the cases for a relay that reads them itself
+  (`relay-guest-api` GUEST-4 to GUEST-7) are reported not applicable, with
+  that reason. On an `ip` link the key is an error. This harness release
   runs a collector that claims by `exec`, a relay by `exec`, `oci` or
   `qemu` in the Linux sandbox (below), on darwin a relay by `exec` or
   `qemu` on a `frames` link as a process of the host (below), and a relay by

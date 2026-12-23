@@ -216,6 +216,19 @@ func onFrames(d target.Declared) string {
 	return "the relay's build link is a kernel interface, not a frame link"
 }
 
+// readsFrames is the Applies of a case for a relay that reads its frame
+// link itself. One that declares kernel_interface does not: its kernel reads
+// the frames, as on a kernel interface.
+func readsFrames(d target.Declared) string {
+	if reason := onFrames(d); reason != "" {
+		return reason
+	}
+	if d.KernelInterface {
+		return "the relay serves an interface of its own kernel, which reads the frame link's frames in its place (relay.kernel_interface)"
+	}
+	return ""
+}
+
 // onInterface is the Applies of a case for a kernel interface only.
 func onInterface(d target.Declared) string {
 	if d.Link == buildenv.IP {
