@@ -216,6 +216,17 @@ token_required = true
 			},
 		},
 		{
+			name: "a qemu relay on frames, with every key of its own",
+			text: strings.NewReplacer(`link = "ip"`, `link = "frames"`,
+				"memory_mib = 256", "memory_mib = 256\ninitrd_addr = 0x48000000",
+				"console=ttyS0", "mask={upstream_mask} mac={build_mac}").Replace(relayQEMU),
+			want: Declared{
+				Role: "relay", Launcher: "qemu", Mode: "vm", Link: "frames",
+				BuildLink:        &BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"},
+				NoResolverConfig: true, ClaimToken: true, NoPreClaimAddress: true, FreshInstances: true,
+			},
+		},
+		{
 			name: "an exec relay whose build interface holds no address before the claim",
 			text: `role = "relay"
 os = ["linux"]
@@ -349,10 +360,12 @@ func TestParseErrors(t *testing.T) {
 		{name: "a qemu relay with an unknown key", text: strings.Replace(relayQEMU, "memory_mib = 256", "memory_mib = 256\ncpu = \"max\"", 1), wantErr: `key "qemu.cpu" is not one the target-file format names`},
 		{name: "a qemu relay given {claim}", text: strings.Replace(relayQEMU, "console=ttyS0", "console=ttyS0 claim={claim}", 1), wantErr: "qemu.append holds {claim}, which a qemu relay's init sets itself"},
 		{name: "a qemu relay given {build_if}", text: strings.Replace(relayQEMU, "console=ttyS0", "console=ttyS0 if={build_if}", 1), wantErr: "qemu.append holds {build_if}"},
-		{name: "a qemu relay given an unknown placeholder", text: strings.Replace(relayQEMU, "console=ttyS0", "console={tty}", 1), wantErr: "qemu.append: {tty} is not a placeholder here, which takes {token}, {upstream_addr}, {upstream_prefix}, {upstream_gw}"},
+		{name: "a qemu relay given an unknown placeholder", text: strings.Replace(relayQEMU, "console=ttyS0", "console={tty}", 1), wantErr: "qemu.append: {tty} is not a placeholder here, which takes {token}, {upstream_addr}, {upstream_prefix}, {upstream_mask}, {upstream_gw}, {build_mac}"},
 		{name: "a qemu relay with a bad ready pattern", text: strings.Replace(relayQEMU, `'^relay: listening'`, `'(relay'`, 1), wantErr: `qemu.ready "(relay" is not a regular expression`},
 		{name: "a qemu binary with a placeholder", text: strings.Replace(relayQEMU, `"qemu-system-x86_64"`, `"{token}"`, 1), wantErr: "qemu.binary: {token} is not a placeholder here, which takes none"},
-		{name: "a qemu relay on frames", text: strings.Replace(strings.Replace(relayQEMU, `link = "ip"`, `link = "frames"`, 1), "pre_claim_address = false\n", "", 1), wantErr: `a qemu relay's relay.link is "ip"`},
+		{name: "a qemu relay on frames with a pre-claim address", text: strings.Replace(strings.Replace(relayQEMU, `link = "ip"`, `link = "frames"`, 1), "pre_claim_address = false\n", "", 1), wantErr: "a qemu relay declares relay.pre_claim_address = false"},
+		{name: "an exec relay on frames with no pre-claim address", text: strings.Replace(relayHost, `mode = "host"`, `mode = "vm"`, 1) + "pre_claim_address = false\n", wantErr: `relay.pre_claim_address = false is for a relay on an "ip" link`},
+		{name: "a qemu relay whose initrd_addr is no address", text: strings.Replace(relayQEMU, "memory_mib = 256", "memory_mib = 256\ninitrd_addr = 0", 1), wantErr: "qemu.initrd_addr 0 is not a guest address"},
 		{name: "a qemu relay with its address by the launcher", text: strings.Replace(strings.Replace(relayQEMU, `build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }`, "address_by_launcher = true", 1), "pre_claim_address = false\n", "", 1), wantErr: "a qemu relay needs relay.build_link"},
 		{name: "a qemu relay with a pre-claim address", text: strings.Replace(relayQEMU, "pre_claim_address = false\n", "", 1), wantErr: "a qemu relay declares relay.pre_claim_address = false"},
 		{name: "a qemu relay with a resolver configuration", text: strings.Replace(relayQEMU, "no_resolver_config = true\n", "", 1), wantErr: "a qemu relay declares relay.no_resolver_config = true"},

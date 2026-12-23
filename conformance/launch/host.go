@@ -337,8 +337,15 @@ func awaitClaim(ctx context.Context, p *hostProcess, claim string) error {
 }
 
 // onDarwin is the attachment of a relay target f that a launcher starts,
-// on darwin: an exec relay on a frames link, or an error for any other.
+// on darwin: an exec or a qemu relay on a frames link, or an error for any
+// other.
 func onDarwin(f target.File, local func() ([]netip.Addr, error), probe redirectProbe) (attach.Attachment, error) {
+	if f.Launcher == "qemu" {
+		if f.Relay.Link != "frames" {
+			return nil, fmt.Errorf("%s: on darwin the qemu launcher starts a relay on a frames link only", f.Path)
+		}
+		return newQEMURelay(f)
+	}
 	if f.Launcher != "exec" || f.Relay == nil || f.Relay.Link != "frames" {
 		return nil, fmt.Errorf("%s: on darwin the exec launcher starts a relay on a frames link only", f.Path)
 	}

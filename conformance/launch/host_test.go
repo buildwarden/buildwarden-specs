@@ -193,6 +193,17 @@ address_by_launcher = true
 			}
 		})
 	}
+	q := parse(t, qemuRelayFile)
+	want := q.Path + ": on darwin the qemu launcher starts a relay on a frames link only"
+	if _, err := Attach(q); err == nil || err.Error() != want {
+		t.Fatalf("a qemu relay on an ip link: got %v, want %s", err, want)
+	}
+	// On a frames link it gets as far as its program: neither the aliases
+	// nor the redirects, which this host has none of, are asked for.
+	q = parse(t, strings.Replace(onFrames(qemuRelayFile), "qemu-system-x86_64", "bw-no-such-qemu", 1))
+	if _, err := Attach(q); err == nil || !strings.Contains(err.Error(), `qemu.binary "bw-no-such-qemu"`) {
+		t.Fatalf("a qemu relay on a frames link: %v", err)
+	}
 	f := hostTarget(t, "relay")
 	if _, err := onDarwin(f, allUpstream, redirected); err != nil {
 		t.Fatalf("an exec relay on a frames link: %v", err)

@@ -137,8 +137,8 @@ These hold in every specification directory.
   `pre_claim_address = false`, a build interface that holds no address
   before the claim, which the sandbox then gives it. This harness release
   runs a collector that claims by `exec`, a relay by `exec`, `oci` or
-  `qemu` in the Linux sandbox (below), on darwin a relay by `exec` on a
-  `frames` link as a process of the host (below), and a relay by
+  `qemu` in the Linux sandbox (below), on darwin a relay by `exec` or
+  `qemu` on a `frames` link as a process of the host (below), and a relay by
   `external`; a collector by `oci` and a collector that `listens` are
   errors that say they are not built yet, and on darwin so is any other
   relay that a launcher starts.
@@ -159,9 +159,12 @@ These hold in every specification directory.
   network namespace on `/sys`; an `oci` relay is run with no network of the
   runtime's (`--network none`), the file mounted in, and is given the same
   links in its container's namespace. A `qemu` relay's VM runs in the
-  relay's namespace, where each link's relay end holds no address and is
-  bridged to a tap, the guest's NIC, the build link's first; the guest
-  holds the relay's upstream address and serves its claim endpoint there.
+  relay's namespace, where each veth link's relay end holds no address and is
+  bridged to a tap, the guest's NIC, the build link's first; a `frames`
+  build link's NIC is the relay's end of the socket pair itself. The guest
+  holds the relay's upstream address and serves its claim endpoint there,
+  and nothing but the build environment sends it a frame on its build link
+  first.
   Every link and container is named after
   the harness process and the instance and removed when the instance ends, so
   two runs share a host. Building it needs root or, for `exec`, unprivileged
@@ -173,9 +176,15 @@ These hold in every specification directory.
   on a `frames` link, and no other, as a process of the host: its end of a
   datagram socket pair as its file descriptor 3, its claim endpoint
   (`{claim}`) on a free port of `127.0.0.1`, and the host's own network as
-  its upstream, the harness's address there `203.0.113.10`. Any other relay
-  target that a launcher starts is an error there: `<file>: on darwin the
-  exec launcher starts a relay on a frames link only`. The harness runs
+  its upstream, the harness's address there `203.0.113.10`. Any other `exec`
+  or `oci` relay is an error there: `<file>: on darwin the
+  exec launcher starts a relay on a frames link only`. The `qemu` launcher
+  too starts a relay on a `frames` link only, and says so in the same words
+  of itself. Its VM runs under HVF, with no fallback, and both its NICs are
+  datagram socket pairs: the upstream links of all its VMs meet in a network
+  stack of the harness's own, which holds every documentation address at any
+  port. It needs none of the provisioning that follows, which is the `exec`
+  launcher's. For that one the harness runs
   unprivileged and changes no network: the test machine's provisioning,
   run as root, does, and the harness checks it before any case. Each
   documentation address the suites use (`upstream.HostAddresses`) must be

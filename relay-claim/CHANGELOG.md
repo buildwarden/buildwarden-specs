@@ -55,6 +55,8 @@ it will be released as.
   drops the `upstream_system_ca` cases. It needs the harness at
   `conformance/v0.3.0-dev.3`, whose target format declares
   `no_resolver_config`.
+- The case for a vm-mode relay's lease (CLAIM-37) checks, for one whose
+  build link is a frame link, the lease the build environment took on it.
 - The case for a vm-mode claim without a `build_link` splits on what the
   target declares of the relay's build interface before the claim: where
   it holds an address, the claim is accepted, as before; where the target

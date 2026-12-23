@@ -275,7 +275,8 @@ var noUsableResolver = runner.Case{
 
 // vmLink claims a fresh vm-mode relay with the declared build_link: the
 // relay serves at its relay address, and its lease gives the guest address
-// at the link's length.
+// at the link's length. On a frame link the build environment has taken that
+// lease to serve on it at all; on a kernel interface it takes one here.
 var vmLink = runner.Case{
 	Name:    "a vm-mode relay takes the build_link's relay address and leases its guest address",
 	Cites:   []string{"CLAIM-37"},
@@ -287,7 +288,10 @@ var vmLink = runner.Case{
 		r.tunnel(collector.New(collector.Form{}, nil))
 		accepted(t, "the claim", r.send(r.base()))
 		link := declaredLink(r.d)
-		r.build(link)
+		if l, ok := r.build(link).Lease(); ok {
+			checkLease(t, l, link)
+			return
+		}
 		pc, err := t.Network(attach.Build).ListenPacket(t.Context(), "udp", "0.0.0.0:68")
 		if err != nil {
 			t.Fatalf("the DHCP client's socket: %v", err)

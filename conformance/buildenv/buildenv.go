@@ -48,7 +48,8 @@ const (
 	ReadyPoll   = 100 * time.Millisecond
 	ReadyWithin = 10 * time.Second
 	ControlPort = 8300
-	// DNSTimeout bounds one DNS exchange with the relay.
+	// DNSTimeout bounds one DNS exchange with the relay, but for one a case
+	// gives its own limit (ExchangeWithin).
 	DNSTimeout = 10 * time.Second
 )
 
@@ -194,16 +195,22 @@ func (e *Env) dialRelay(ctx context.Context, network, address string) (net.Conn,
 }
 
 // Exchange sends q to the DNS server over transport, "udp" or "tcp", and
-// returns its answer.
+// returns its answer, within DNSTimeout.
 func (e *Env) Exchange(ctx context.Context, transport string, q *dns.Msg) (*dns.Msg, error) {
-	ctx, cancel := context.WithTimeout(ctx, DNSTimeout)
+	return e.ExchangeWithin(ctx, DNSTimeout, transport, q)
+}
+
+// ExchangeWithin is Exchange with the time limit limit in DNSTimeout's
+// place, for an answer the relay may take longer over.
+func (e *Env) ExchangeWithin(ctx context.Context, limit time.Duration, transport string, q *dns.Msg) (*dns.Msg, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	c, err := e.network.Dial(ctx, transport, net.JoinHostPort(e.dns.String(), "53"))
 	if err != nil {
 		return nil, fmt.Errorf("buildenv: DNS over %s to %s: %w", transport, e.dns, err)
 	}
 	defer c.Close()
-	cl := &dns.Client{Net: transport, Timeout: DNSTimeout}
+	cl := &dns.Client{Net: transport, Timeout: limit}
 	r, _, err := cl.ExchangeWithConnContext(ctx, q, &dns.Conn{Conn: c})
 	if err != nil {
 		return nil, fmt.Errorf("buildenv: DNS over %s to %s: %w", transport, e.dns, err)
