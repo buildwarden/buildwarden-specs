@@ -23,6 +23,13 @@ line of `go.work` to it.
     their own (no multicast snooping, no IPv6 address), so that the first
     frame a guest receives on its build link is the build environment's, as
     `relay-guest-api` GUEST-4 has a relay on a frame link rely on.
+- `[relay] kernel_interface = true`, by default false, declares that a relay
+  on a `frames` link serves an interface of its own kernel, which reads the
+  link's frames in its place, as a Linux VM image's does
+  (`target.Declared.KernelInterface`). A case for a relay that reads the
+  frames itself is then not applicable (`relay-guest-api` GUEST-4 to
+  GUEST-7), one for a relay on a kernel interface is (GUEST-2, and DNS over
+  TCP), and every other case runs. On an `ip` link it is an error.
 - `buildenv.Env.ExchangeWithin` is `Exchange` with a time limit of the
   case's own.
 - On darwin, the `qemu` launcher starts a relay on a `frames` link as a

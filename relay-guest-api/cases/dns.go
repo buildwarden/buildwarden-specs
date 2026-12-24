@@ -10,6 +10,7 @@ import (
 
 	"github.com/buildwarden/buildwarden-specs/conformance/buildenv"
 	"github.com/buildwarden/buildwarden-specs/conformance/runner"
+	"github.com/buildwarden/buildwarden-specs/conformance/target"
 	"github.com/buildwarden/buildwarden-specs/conformance/upstream"
 )
 
@@ -22,8 +23,8 @@ const failover = 4500 * time.Millisecond
 // transports are the DNS transports the relay serves on its build link:
 // UDP, and on a kernel interface TCP as well (GUEST-2, GUEST-12; Known
 // divergences, D15, for a frame link).
-func transports(link string) []string {
-	if link == buildenv.IP {
+func transports(d target.Declared) []string {
+	if servesInterface(d) {
 		return []string{"udp", "tcp"}
 	}
 	return []string{"udp"}
@@ -66,7 +67,7 @@ var dnsServed = runner.Case{
 		if env.DNSServer() != r.relayAddr() {
 			t.Errorf("the build environment asks DNS of %s, and the relay's address is %s", env.DNSServer(), r.relayAddr())
 		}
-		for i, tr := range transports(r.d.Link) {
+		for i, tr := range transports(r.d) {
 			q := question("artifacts", dns.TypeA, uint16(0x1200+i))
 			ans, err := env.Exchange(t.Context(), tr, q)
 			if err != nil {
@@ -94,7 +95,7 @@ var reservedA = runner.Case{
 		env := r.build(nil)
 		relay := r.relayAddr()
 		id := uint16(0x1300)
-		for _, tr := range transports(r.d.Link) {
+		for _, tr := range transports(r.d) {
 			for _, name := range []string{"artifacts", "cwd"} {
 				id++
 				q := question(name, dns.TypeA, id)
@@ -146,7 +147,7 @@ var reservedOther = runner.Case{
 		r.claim()
 		env := r.build(nil)
 		id := uint16(0x1400)
-		for _, tr := range transports(r.d.Link) {
+		for _, tr := range transports(r.d) {
 			for _, name := range []string{"artifacts", "cwd"} {
 				for _, qt := range []uint16{dns.TypeAAAA, dns.TypeTXT, dns.TypeMX, dns.TypeCNAME, dns.TypeHTTPS} {
 					id++
