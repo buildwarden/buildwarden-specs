@@ -113,7 +113,8 @@ These hold in every specification directory.
 - **Target files.** A target file is TOML and describes one component under
   test: its `role` (`relay` or `collector`), the host operating systems it
   runs on (`os`), its `launcher` (`exec`, a program; `oci`, an image;
-  `qemu`, a relay's VM image; `external`, already running) with that
+  `qemu`, a relay's VM image; `vz`, the same under Apple's Virtualization
+  framework; `external`, already running) with that
   launcher's table, and the attachment
   points of its role in `[relay]` or `[collector]`. A relay's release, the
   role `release`, is files and not a running component: its file has no
@@ -144,7 +145,8 @@ These hold in every specification directory.
   over TCP) run as on an `ip` link. On an `ip` link the key is an error.
   This harness release runs a collector that claims by `exec`, a relay by
   `exec`, `oci` or `qemu` in the Linux sandbox (below), on darwin a relay by
-  `exec` or `qemu` on a `frames` link as a process of the host (below), and a
+  `exec` or `qemu` on a `frames` link, or by `vz`, as a process of the host
+  (below), and a
   relay by `external`; a collector by `oci` and a collector that `listens` are
   errors that say they are not built yet, and on darwin so is any other
   relay that a launcher starts.
@@ -193,8 +195,16 @@ These hold in every specification directory.
   of itself. Its VM runs under HVF, with no fallback, and both its NICs are
   datagram socket pairs: the upstream links of all its VMs meet in a network
   stack of the harness's own, which holds every documentation address at any
-  port. It needs none of the provisioning that follows, which is the `exec`
-  launcher's. For that one the harness runs
+  port. The `vz` launcher, for darwin alone, gives a VM the same links under
+  Apple's Virtualization framework. Its image is a Linux one, so its target
+  has `os = ["darwin"]`, a `frames` link and `kernel_interface = true`, and
+  the console is `hvc0`. The program that makes the VM, `vz.runner`, is the
+  harness's own, in Swift, since it needs the entitlement
+  `com.apple.security.virtualization`. Whoever runs a `vz` target builds and
+  signs it first, from `conformance/vzrun` at the harness's own version,
+  unprivileged and with no certificate, as the head of its `main.swift` says.
+  Neither launcher of a VM needs any of the provisioning that follows, which
+  is the `exec` launcher's. For that one the harness runs
   unprivileged and changes no network: the test machine's provisioning,
   run as root, does, and the harness checks it before any case. Each
   documentation address the suites use (`upstream.HostAddresses`) must be

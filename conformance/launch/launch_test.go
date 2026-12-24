@@ -26,6 +26,9 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	args := os.Args[1:]
+	if how := os.Getenv(vzrunEnv); how != "" {
+		os.Exit(standInRunner(how, args))
+	}
 	// Only the variables the tests set are printed: a platform may add its
 	// own to a process's environment (Windows adds SYSTEMROOT).
 	var env []string
