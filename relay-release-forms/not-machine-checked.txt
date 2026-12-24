@@ -6,7 +6,7 @@ FORM-8 A recommendation to a release meant for general use, which the suite cann
 FORM-11 The suite starts the binary for its own platform in host mode only, in the Linux sandbox; a start in container or vm mode needs an environment a driver's recipe or a shape builds, which the suite does not build (FORM-30's case checks host mode).
 FORM-12 Whether a binary runs in the memory its entry states needs an environment of that size, which the suite does not build.
 FORM-13 A requirement of the launcher, which the suite does not run.
-FORM-15 A requirement of a shape's document; version 1 defines no shape, and each shape's document is checked by its own directory's checks.
+FORM-15 A requirement of a shape's document; this suite reads no shape, and each shape's document is checked by its own directory's checks.
 FORM-16 A requirement of the launcher, which the suite does not run.
 FORM-18 A requirement of the launcher, which resolves native for the machine that executes its relay; the suite does not run a launcher.
 FORM-19 What makes a binary entry available is read by a launcher's resolver, which the suite does not run; the binaries a release carries are checked by the platform case.

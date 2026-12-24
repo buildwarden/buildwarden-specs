@@ -78,7 +78,7 @@ func TestModules(t *testing.T) {
 		{name: "go.work missing a module", change: replace("go.work", "\t./collector-inputs\n", ""),
 			wantErr: []string{"go.work: does not use ./collector-inputs"}},
 		{name: "go.work using a module that is not one of them", change: replace("go.work", "\t./collector-inputs\n", "\t./collector-inputs\n\t./tools\n"),
-			wantErr: []string{"go.work: uses ./tools, which is not one of the seven modules"}},
+			wantErr: []string{"go.work: uses ./tools, which is not one of the modules"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

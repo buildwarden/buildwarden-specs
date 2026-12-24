@@ -104,9 +104,7 @@ func (a *vmRelay) Start(ctx context.Context, p attach.Params) (attach.Instance, 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", a.f.Path, err)
 	}
-	in := &vmInstance{f: a.f, vmm: a.vmm, sb: sb, harness: a.sb.Harness(), done: make(chan struct{})}
-	in.console = newConsole(&in.log, a.ready)
-	in.console.table = a.vmm.table
+	in := a.instance(sb)
 	if err := in.start(ctx, p); err != nil {
 		err = fmt.Errorf("%s: %w", a.f.Path, err)
 		if serr := in.Stop(); serr != nil {
@@ -118,6 +116,49 @@ func (a *vmRelay) Start(ctx context.Context, p attach.Params) (attach.Instance, 
 		return nil, err
 	}
 	return in, nil
+}
+
+func (a *vmRelay) instance(sb guestLinks) *vmInstance {
+	in := &vmInstance{f: a.f, vmm: a.vmm, sb: sb, harness: a.sb.Harness(), done: make(chan struct{})}
+	in.console = newConsole(&in.log, a.ready)
+	in.console.table = a.vmm.table
+	return in
+}
+
+// runToPowerOff boots a fresh VM, waits until it has ended by itself, and
+// says whether its claim endpoint accepted a connection before it did.
+func (a *vmRelay) runToPowerOff(ctx context.Context) (run attach.VMRun, err error) {
+	sb, err := a.sb.links()
+	if err != nil {
+		return run, fmt.Errorf("%s: %w", a.f.Path, err)
+	}
+	in := a.instance(sb)
+	defer func() {
+		err = errors.Join(err, in.Stop())
+		run.Exit, run.Console = in.Exit(), in.Log()
+	}()
+	if err := in.boot(attach.Params{}); err != nil {
+		return run, fmt.Errorf("%s: %w", a.f.Path, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, sandbox.StartLimit)
+	defer cancel()
+	for {
+		// Until the guest holds its address nothing answers a dial at all,
+		// so each has a limit of its own.
+		dial, done := context.WithTimeout(ctx, 250*time.Millisecond)
+		if c, err := in.harness.Dial(dial, "tcp", in.endpoint.Address); err == nil {
+			_ = c.Close()
+			run.Answered = true
+		}
+		done()
+		select {
+		case <-in.done:
+			return run, nil
+		case <-ctx.Done():
+			return run, fmt.Errorf("%s: the VM did not power off by itself within %s", a.f.Path, sandbox.StartLimit)
+		case <-time.After(sandbox.StartPoll):
+		}
+	}
 }
 
 // vmInstance is one VM.
@@ -138,7 +179,22 @@ type vmInstance struct {
 	exit string
 }
 
+// start boots the VM and waits until it serves its claim endpoint.
 func (in *vmInstance) start(ctx context.Context, p attach.Params) error {
+	if err := in.boot(p); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(sandbox.StartLimit)
+	if err := in.console.waitReady(ctx, sandbox.StartLimit, in.done, in.vmm.ready); err != nil {
+		return err
+	}
+	// A relay may log its start before it listens; the claim endpoint is
+	// served once it accepts a connection, within the same StartLimit.
+	return waitAccepting(ctx, time.Until(deadline), in.done, in.harness, in.endpoint.Address)
+}
+
+// boot makes the VM's links and starts its program.
+func (in *vmInstance) boot(p attach.Params) error {
 	d := in.f.Declared()
 	if p.NoClaimToken && !d.NoClaimToken {
 		return errors.New("the relay's kernel command line requires {token}, so it cannot be started without a claim token")
@@ -174,13 +230,7 @@ func (in *vmInstance) start(ctx context.Context, p attach.Params) error {
 		return fmt.Errorf("starting %q: %w", argv[0], err)
 	}
 	go in.wait()
-	deadline := time.Now().Add(sandbox.StartLimit)
-	if err := in.console.waitReady(ctx, sandbox.StartLimit, in.done, in.vmm.ready); err != nil {
-		return err
-	}
-	// A relay may log its start before it listens; the claim endpoint is
-	// served once it accepts a connection, within the same StartLimit.
-	return waitAccepting(ctx, time.Until(deadline), in.done, in.harness, in.endpoint.Address)
+	return nil
 }
 
 // waitAccepting waits, for at most limit, until address accepts a TCP
