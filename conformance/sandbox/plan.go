@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 	"github.com/buildwarden/buildwarden-specs/conformance/upstream"
@@ -11,8 +12,8 @@ import (
 
 // The address plan. Every address of the documentation ranges (RFC 5737) is
 // the harness's own in its namespace, so that a case may start its resolvers
-// and origins at any of them, as package upstream allows, and a host-mode
-// relay, whose dial filter refuses loopback, private and link-local
+// and origins at any of them, as package upstream allows, and a relay with a
+// build link, whose dial filter refuses loopback, private and link-local
 // addresses, reaches them. The links between the relays and the harness take
 // their addresses from the shared address space (RFC 6598), which neither
 // the dial filter nor the cases use.
@@ -21,8 +22,9 @@ var (
 	// upstream, and the nameserver of ResolvConf.
 	UpstreamHarness = netip.MustParseAddr("203.0.113.10")
 	// HarnessRanges are the ranges whose every address is local to the
-	// harness's namespace: the documentation ranges.
-	HarnessRanges = upstream.DocumentationRanges
+	// harness's namespace: the documentation ranges, and the private range
+	// in which nothing listens.
+	HarnessRanges = append(slices.Clone(upstream.DocumentationRanges), upstream.PrivateRange)
 	// LinkRange holds every instance's upstream link: instance slot s has
 	// 100.64.0.4s/30, the relay at .4s+1 and the harness at .4s+2.
 	LinkRange = netip.MustParsePrefix("100.64.0.0/24")

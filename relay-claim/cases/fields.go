@@ -7,6 +7,7 @@ import (
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
 	"github.com/buildwarden/buildwarden-specs/conformance/collector"
+	"github.com/buildwarden/buildwarden-specs/conformance/relay"
 	"github.com/buildwarden/buildwarden-specs/conformance/runner"
 )
 
@@ -210,6 +211,73 @@ var upstreamDNSInvalid = runner.Case{
 			vs = append(vs, variant{"an upstream_dns entry inside the build_link", r.base().with(claim{"build_link": link, "upstream_dns": []string{resolverAddr.String(), link["guest"]}}).body(), "invalid claim: upstream_dns: "})
 			return vs
 		})
+	},
+}
+
+// upstreamAllowInvalid sends an upstream_allow that breaks each rule of
+// CLAIM-56 in turn, the last two with a build_link that an entry lies inside.
+// The refusal is the field's whatever the relay's mode, a container-mode
+// relay's included.
+var upstreamAllowInvalid = runner.Case{
+	Name:  "a claim whose upstream_allow breaks a rule is answered 400 invalid claim: upstream_allow",
+	Cites: []string{"CLAIM-56", "CLAIM-48"},
+	Role:  "relay",
+	Ends:  true,
+	Run: func(t *runner.T) {
+		refuseAll(t, func(r *relayRun) []variant {
+			const prefix = "invalid claim: upstream_allow: "
+			lists := []struct {
+				name string
+				list []string
+			}{
+				{"empty", []string{}},
+				{"an entry that is a name", []string{"mirror.example"}},
+				{"an entry with a port", []string{"10.20.30.80:443"}},
+				{"an IPv6 address", []string{"fd00::80"}},
+				{"an IPv6 network", []string{"fd00::/64"}},
+				{"an IPv4 address mapped into IPv6", []string{"::ffff:10.20.30.80"}},
+				{"a network with a length over 32", []string{"10.20.30.80/33"}},
+				{"a network that is not its own network address", []string{"10.20.30.1/24"}},
+				{"a public address", []string{originAddr.String()}},
+				{"every address", []string{"0.0.0.0/0"}},
+				{"a network wider than 10.0.0.0/8", []string{"10.0.0.0/7"}},
+				{"a network wider than 172.16.0.0/12", []string{"172.0.0.0/11"}},
+				{"a network wider than 192.168.0.0/16", []string{"192.168.0.0/15"}},
+				{"a network wider than 169.254.0.0/16", []string{"169.254.0.0/15"}},
+				{"a network around 100.100.100.200", []string{"100.100.100.0/24"}},
+				{"a loopback address", []string{"127.0.0.1"}},
+				{"the unspecified address", []string{"0.0.0.0"}},
+				{"a link-local multicast address", []string{"224.0.0.251"}},
+				{"a valid entry and then an invalid one", []string{"10.20.30.80", originAddr.String()}},
+			}
+			var vs []variant
+			for _, l := range lists {
+				vs = append(vs, variant{"an upstream_allow that is " + l.name, r.base().with(claim{"upstream_allow": l.list}).body(), prefix})
+			}
+			link := map[string]string{"prefix": "10.100.0.0/29", "relay": "10.100.0.1", "guest": "10.100.0.2"}
+			return append(vs,
+				variant{"an upstream_allow entry inside the build_link", r.base().with(claim{"build_link": link, "upstream_allow": []string{"10.20.30.80", link["guest"]}}).body(), prefix},
+				variant{"an upstream_allow entry that is the build_link", r.base().with(claim{"build_link": link, "upstream_allow": []string{link["prefix"]}}).body(), prefix})
+		})
+	},
+}
+
+// upstreamAllowTaken claims a fresh relay with an entry of each kind CLAIM-56
+// allows, both metadata addresses among them, and one that contains every
+// build_link in 10.0.0.0/8.
+var upstreamAllowTaken = runner.Case{
+	Name:    "a relay with a build link takes a claim with an upstream_allow of each kind",
+	Cites:   []string{"CLAIM-56"},
+	Role:    "relay",
+	Ends:    true,
+	Applies: inMode(relay.ModeHost, relay.ModeVM),
+	Run: func(t *runner.T) {
+		r := startRelay(t, attach.Params{})
+		r.tunnel(collector.New(collector.Form{}, nil))
+		accepted(t, "a claim with upstream_allow", r.send(r.base().with(claim{"upstream_allow": []string{
+			"10.0.0.0/8", "10.20.30.80", "10.20.30.80/32", "172.16.0.0/12", "192.168.7.0/24",
+			"169.254.0.0/16", "169.254.169.254", "100.100.100.200", "100.100.100.200/32",
+		}})))
 	},
 }
 

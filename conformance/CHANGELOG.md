@@ -23,6 +23,15 @@ line of `go.work` to it.
     their own (no multicast snooping, no IPv6 address), so that the first
     frame a guest receives on its build link is the build environment's, as
     `relay-guest-api` GUEST-4 has a relay on a frame link rely on.
+- The harness's relay refuses in vm mode what it refuses in host mode, and
+  takes the claim's `upstream_allow` (`relay-claim` CLAIM-56,
+  `relay-guest-api` GUEST-46): `relay.Claim.UpstreamAllow`, and
+  `claimant.Config.UpstreamAllow` to send one.
+- The sandbox, and the upstream network of the `qemu` launcher on darwin,
+  hold the private range `upstream.PrivateRange`, `10.20.30.0/24`, besides
+  the documentation ranges, with nothing listening in it, so that a relay's
+  connection to an address `upstream_allow` lists is refused at once. A
+  relay target's `build_link` or `segment` may not overlap it.
 - `[relay] kernel_interface = true`, by default false, declares that a relay
   on a `frames` link serves an interface of its own kernel, which reads the
   link's frames in its place, as a Linux VM image's does

@@ -403,6 +403,7 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 	link := func(prefix, relay, guest string) string {
 		return `{` + tu + `,"upstream_dns":["192.0.2.53"],"build_link":{"prefix":"` + prefix + `","relay":"` + relay + `","guest":"` + guest + `"}}`
 	}
+	allowList := func(list string) string { return `{` + tu + `,"upstream_allow":` + list + `}` }
 	dnsList := func(list string) string { return `{` + tu + `,"upstream_dns":` + list + `}` }
 	big := `{` + tu + `,"upstream_dns":["192.0.2.53"],"collector_token":"` + strings.Repeat("x", MaxClaim) + `"}`
 	cases := []struct{ body, want string }{
@@ -458,6 +459,19 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 		{dnsList(`["255.255.255.255"]`), "invalid claim: upstream_dns: "},
 		{dnsList(`"192.0.2.53"`), "invalid claim: "},
 		{`{` + tu + `,"upstream_dns":["192.0.2.2"],"build_link":{"prefix":"192.0.2.0/30","relay":"192.0.2.1","guest":"192.0.2.2"}}`, "invalid claim: upstream_dns: "},
+		{allowList(`[]`), "invalid claim: upstream_allow: the list is empty"},
+		{allowList(`"10.20.0.80"`), "invalid claim: upstream_allow: not an array"},
+		{allowList(`["mirror.example"]`), "invalid claim: upstream_allow: \"mirror.example\" is not an IPv4 address"},
+		{allowList(`["10.20.0.80:80"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["fd00::1"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["10.20.0.1/24"]`), "invalid claim: upstream_allow: \"10.20.0.1/24\" is not its own network"},
+		{allowList(`["10.0.0.0/7"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["0.0.0.0/0"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["127.0.0.1"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["100.100.100.0/24"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["10.20.0.80","203.0.113.1"]`), "invalid claim: upstream_allow: \"203.0.113.1\""},
+		{`{` + tu + `,"upstream_allow":["10.9.0.2"],"build_link":{"prefix":"10.9.0.0/30","relay":"10.9.0.1","guest":"10.9.0.2"}}`, "invalid claim: upstream_allow: \"10.9.0.2\" is inside the build link"},
+		{`{` + tu + `,"upstream_allow":["10.9.0.0/30"],"build_link":{"prefix":"10.9.0.0/30","relay":"10.9.0.1","guest":"10.9.0.2"}}`, "invalid claim: upstream_allow: "},
 		// The resolver configuration names only 127.0.0.1 and the relay's
 		// own address (CLAIM-32).
 		{`{` + tu + `}`, "claim refused: upstream_dns is absent"},

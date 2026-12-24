@@ -251,7 +251,7 @@ func (h *hub) receive(l *hubLink) {
 			}
 			continue
 		}
-		if dst, ok := destination(f); ok && (dst == l.harness || documentation(dst)) {
+		if dst, ok := destination(f); ok && (dst == l.harness || harnessHolds(dst)) {
 			enqueue(h.toStack, f)
 		}
 	}
@@ -326,7 +326,7 @@ func (h *hub) link(a netip.Addr) *hubLink {
 	return nil
 }
 
-func documentation(a netip.Addr) bool {
+func harnessHolds(a netip.Addr) bool {
 	return slices.ContainsFunc(sandbox.HarnessRanges, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 

@@ -17,6 +17,18 @@ it will be released as.
   nothing more, answering every request it would record `503 ledger
   unavailable`, unrecorded, while its unrecorded endpoints, the
   completion and DNS go on. The second clause has no case yet.
+- **Incompatible:** GUEST-46: every relay with a build link refuses the
+  loopback, unspecified, private, link-local and cloud metadata addresses,
+  which only a host-mode relay had to, except those the claim's
+  `upstream_allow` lists (`relay-claim` v0.2.0, CLAIM-56), which it does not
+  refuse. A vm-mode relay that carried a build to its host, its LAN or a
+  metadata service no longer conforms: the Go relay does (Known divergences,
+  G2). An IPv4 address mapped into IPv6 is held to the IPv4 rule, and the
+  relay's own connections, to its resolvers and a `collector_url`, are not
+  held to it. The case for the ranges applies to every relay with a build
+  link, and new cases check that a listed address is not refused, that the
+  addresses beside the listed ones are, and that a network listed around the
+  build link opens no address of the link.
 - GUEST-57: a relay with a build link (vm mode, and host mode) serves DNS,
   the proxy, interception and the control plane on the build link alone:
   on a kernel interface bound to the relay's address and to no address of

@@ -155,7 +155,11 @@ These hold in every specification directory.
   `oci`, the container runtime it names. Every address of the documentation
   ranges is the harness's, so a case starts its resolvers on port 53 and its
   origins on 80 and 443 at any of them; the relay reaches them over a link of
-  its own, on whose address it serves its claim endpoint (`{claim}`). A
+  its own, on whose address it serves its claim endpoint (`{claim}`). So is
+  every address of one private range, `10.20.30.0/24`
+  (`upstream.PrivateRange`), where nothing listens: a relay that dials an
+  address there, which its claim's `upstream_allow` lists, is refused at
+  once. A
   `frames` link is a datagram socket pair, the relay's end its file
   descriptor 3; an `ip` link is a veth pair to a namespace of the build
   environment's, and the relay's end is created before its upstream link, so
@@ -197,7 +201,10 @@ These hold in every specification directory.
   an alias of `lo0`. A case that uses another address adds it to that list,
   which a test holds the cases to. Never alias the whole ranges: with their
   762 addresses on `lo0`, macOS's `mDNSResponder` spins and every name
-  lookup on the machine hangs. And since macOS lets an unprivileged process
+  lookup on the machine hangs. The one case that has a relay dial a private
+  address (`relay-guest-api`, an address that `upstream_allow` lists) needs
+  no alias: the dial, to `10.20.30.0/24`, goes to the host's own network,
+  and the case waits out the relay's limit for it. And since macOS lets an unprivileged process
   bind a port below 1024 on the wildcard address only, the harness's
   upstream servers on such a port (DNS on 53, over UDP and TCP; HTTP and
   HTTPS on 80 and 443) listen on their own address at that port plus 10000

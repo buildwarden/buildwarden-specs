@@ -13,7 +13,7 @@ it will be released as.
   that holds the relay's one IPv4 address by the time it is claimed
   (FORM-35; `relay-claim` CLAIM-54). The fixture release's binary takes it
   in container mode. Released with the harness at
-  `conformance/v0.3.0-dev.3`.
+  `conformance/v0.3.0-dev.4`.
 - FORM-32 is amended: in vm mode the environment gives the build
   interface up, and may leave it with no address when every claim of the
   binary carries a `build_link` (`relay-claim` CLAIM-37 addresses it,
