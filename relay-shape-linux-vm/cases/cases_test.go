@@ -363,7 +363,7 @@ func TestBoots(t *testing.T) {
 		// A relay in container mode has a segment and refuses a build_link.
 		{"a claim refused", func(b *booted) { b.relay = container }, staticBootTakesAClaim, "not 200"},
 		{"powered off", func(b *booted) { b.run = off }, bootWithoutATokenPowersOff, ""},
-		{"still on", func(b *booted) { b.runErr = errors.New("still on") }, bootWithoutATokenPowersOff, "did not power itself off"},
+		{"still on", func(b *booted) { b.runErr = errors.New("still on") }, bootWithoutATokenPowersOff, "until the machine powers itself off: still on"},
 		{"answered first", func(b *booted) { b.run = off; b.run.Answered = true }, bootWithoutATokenPowersOff, "accepted a connection"},
 		{"a kernel panic", func(b *booted) { b.run = off; b.run.Console = []byte("Kernel panic - not syncing") }, bootWithoutATokenPowersOff, "other than by powering off"},
 		{"a machine that was never made", func(b *booted) { b.run = off; b.run.Exit = "exit status 1" }, bootWithoutATokenPowersOff, "other than by powering off"},

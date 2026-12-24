@@ -273,7 +273,7 @@ var staticBootTakesAClaim = runner.Case{
 	Run: func(t *runner.T) {
 		in, network, err := t.Release().StartVM(t.Context(), machine(t, withToken))
 		if err != nil {
-			t.Fatalf("booted with the static words and a claim token, the image did not log that it serves its claim endpoint, or did not serve it (LINUXVM-13, LINUXVM-14, LINUXVM-20): %v", err)
+			t.Fatalf("booting the image with the static words and a claim token, until its console says that it serves its claim endpoint and it does (LINUXVM-13, LINUXVM-14, LINUXVM-20): %v", err)
 		}
 		t.Cleanup(func() {
 			if err := in.Stop(); err != nil {
@@ -320,7 +320,7 @@ var bootWithoutATokenPowersOff = runner.Case{
 	Run: func(t *runner.T) {
 		run, err := t.Release().RunVM(t.Context(), machine(t, withoutToken))
 		if err != nil {
-			t.Fatalf("booted with no warden.claim_token, the machine did not power itself off: %v\nthe console:\n%s", err, run.Console)
+			t.Fatalf("booting the image with no warden.claim_token, until the machine powers itself off: %v\nthe console:\n%s", err, run.Console)
 		}
 		if run.Answered {
 			t.Errorf("booted with no warden.claim_token, the image accepted a connection at its claim endpoint\nthe console:\n%s", run.Console)
