@@ -24,7 +24,7 @@ func newVZRelay(f target.File) (attach.Attachment, error) {
 	return newVMRelay(f, vmm{
 		table: "vz", programKey: "runner",
 		program: z.Runner, kernel: z.Kernel, initrd: z.Initrd, ready: z.Ready,
-		argv: func(f target.File, _ io.Writer, v map[string]string) ([]string, error) {
+		argv: func(f target.File, _ string, _ io.Writer, v map[string]string) ([]string, error) {
 			return vzArgv(f, v)
 		},
 	})

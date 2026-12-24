@@ -100,6 +100,27 @@ pre_claim_address = false
 no_resolver_config = true
 token_required = true
 `
+	relayFirecracker = `
+role = "relay"
+os = ["linux"]
+launcher = "firecracker"
+
+[firecracker]
+binary = "bin/firecracker"
+kernel = "appliance/vmlinuz"
+initrd = "appliance/initramfs"
+memory_mib = 512
+append = "console=ttyS0 reboot=k warden.nat_ip={upstream_addr} warden.nat_prefix={upstream_prefix} warden.nat_gw={upstream_gw} warden.claim_token={token}"
+ready = '^relay: listening'
+
+[relay]
+mode = "vm"
+link = "ip"
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+pre_claim_address = false
+no_resolver_config = true
+token_required = true
+`
 	releaseDir = `
 role = "release"
 
@@ -258,6 +279,15 @@ token_required = true
 			},
 		},
 		{
+			name: "a firecracker relay",
+			text: relayFirecracker,
+			want: Declared{
+				Role: "relay", Launcher: "firecracker", Mode: "vm", Link: "ip",
+				BuildLink:        &BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"},
+				NoResolverConfig: true, ClaimToken: true, NoPreClaimAddress: true, FreshInstances: true,
+			},
+		},
+		{
 			name: "a vz relay",
 			text: relayVZ,
 			want: Declared{
@@ -369,8 +399,10 @@ func TestParseErrors(t *testing.T) {
 		{name: "no os", text: strings.Replace(collectorDisk, `os = ["linux", "darwin", "windows"]`, "", 1), wantErr: "os is missing"},
 		{name: "an unknown os", text: strings.Replace(collectorDisk, `"darwin"`, `"plan9"`, 1), wantErr: `os "plan9" is not one this harness knows (linux, darwin, windows)`},
 		{name: "an os twice", text: strings.Replace(collectorDisk, `"darwin"`, `"linux"`, 1), wantErr: `os names "linux" twice`},
-		{name: "no launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, "", 1), wantErr: "launcher is missing; it is one of exec, oci, qemu, vz, external"},
-		{name: "an unknown launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, `launcher = "vm-image"`, 1), wantErr: `launcher "vm-image" is not one this harness knows (exec, oci, qemu, vz, external)`},
+		// The launchers named are every one the harness knows, firecracker
+		// now among them.
+		{name: "no launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, "", 1), wantErr: "launcher is missing; it is one of exec, oci, qemu, vz, firecracker, external"},
+		{name: "an unknown launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, `launcher = "vm-image"`, 1), wantErr: `launcher "vm-image" is not one this harness knows (exec, oci, qemu, vz, firecracker, external)`},
 		{name: "a launcher without its table", text: relayHost[:strings.Index(relayHost, "[exec]")] + relayHost[strings.Index(relayHost, "[relay]"):], wantErr: `launcher "exec" needs the table [exec]`},
 		{name: "another launcher's table", text: relayHost + "[oci]\nimage = \"x\"\n", wantErr: `the table [oci] is for launcher "oci", and this target's launcher is "exec"`},
 		{name: "a relay without [relay]", text: relayHost[:strings.Index(relayHost, "[relay]")], wantErr: "a relay target needs the table [relay]"},
@@ -459,6 +491,26 @@ func TestParseErrors(t *testing.T) {
 		{name: "a vz relay with a resolver configuration", text: strings.Replace(relayVZ, "no_resolver_config = true\n", "", 1), wantErr: "a vz relay declares relay.no_resolver_config = true"},
 		{name: "a vz relay that requires a token it is not given", text: strings.Replace(relayVZ, " warden.claim_token={token}", "", 1), wantErr: "vz.append holds no {token}"},
 		{name: "a release with [vz]", text: releaseDir + "[vz]\nrunner = \"r\"\n", wantErr: "a release target has no launcher and no launcher's table"},
+		{name: "a firecracker relay without [firecracker]", text: relayFirecracker[:strings.Index(relayFirecracker, "[firecracker]")] + relayFirecracker[strings.Index(relayFirecracker, "[relay]"):], wantErr: `launcher "firecracker" needs the table [firecracker]`},
+		{name: "a firecracker relay without a binary", text: strings.Replace(relayFirecracker, `binary = "bin/firecracker"`, "", 1), wantErr: "firecracker.binary is missing; every key of [firecracker] is required, with no default"},
+		{name: "a firecracker relay without a kernel", text: strings.Replace(relayFirecracker, `kernel = "appliance/vmlinuz"`, "", 1), wantErr: "firecracker.kernel is missing"},
+		{name: "a firecracker relay without an initrd", text: strings.Replace(relayFirecracker, `initrd = "appliance/initramfs"`, "", 1), wantErr: "firecracker.initrd is missing"},
+		{name: "a firecracker relay without memory", text: strings.Replace(relayFirecracker, "memory_mib = 512", "", 1), wantErr: "firecracker.memory_mib is missing"},
+		{name: "a firecracker relay with no memory", text: strings.Replace(relayFirecracker, "memory_mib = 512", "memory_mib = 0", 1), wantErr: "firecracker.memory_mib is missing; every key of [firecracker] is required, with no default: the guest's memory in MiB, above 0"},
+		{name: "a firecracker relay without an append", text: strings.Replace(relayFirecracker, `append = "console=ttyS0 reboot=k warden.nat_ip={upstream_addr} warden.nat_prefix={upstream_prefix} warden.nat_gw={upstream_gw} warden.claim_token={token}"`, "", 1), wantErr: "firecracker.append is missing"},
+		{name: "a firecracker relay without a ready pattern", text: strings.Replace(relayFirecracker, `ready = '^relay: listening'`, "", 1), wantErr: "firecracker.ready is missing"},
+		{name: "a firecracker relay with a qemu key", text: strings.Replace(relayFirecracker, "memory_mib = 512", "memory_mib = 512\nmachine = \"q35\"", 1), wantErr: `key "firecracker.machine" is not one the target-file format names`},
+		{name: "a firecracker binary with a placeholder", text: strings.Replace(relayFirecracker, `"bin/firecracker"`, `"{token}"`, 1), wantErr: "firecracker.binary: {token} is not a placeholder here, which takes none"},
+		{name: "a firecracker relay with a bad ready pattern", text: strings.Replace(relayFirecracker, `'^relay: listening'`, `'(relay'`, 1), wantErr: `firecracker.ready "(relay" is not a regular expression`},
+		{name: "a firecracker relay given {build_if}", text: strings.Replace(relayFirecracker, "console=ttyS0", "console=ttyS0 if={build_if}", 1), wantErr: "firecracker.append holds {build_if}, which a firecracker relay's init sets itself"},
+		{name: "a firecracker relay given an unknown placeholder", text: strings.Replace(relayFirecracker, "console=ttyS0", "console={tty}", 1), wantErr: "firecracker.append: {tty} is not a placeholder here"},
+		{name: "a firecracker relay on darwin too", text: strings.Replace(relayFirecracker, `os = ["linux"]`, `os = ["linux", "darwin"]`, 1), wantErr: `a firecracker relay's os is ["linux"] alone, the one system firecracker runs on, and this target's is ["linux" "darwin"]`},
+		{name: "a firecracker relay on a frames link", text: strings.Replace(relayFirecracker, `link = "ip"`, `link = "frames"`, 1), wantErr: `a firecracker relay's relay.link is "ip", firecracker opening its NICs as taps by name, and this relay's is "frames"`},
+		{name: "a firecracker relay with its address by the launcher", text: strings.Replace(strings.Replace(relayFirecracker, `build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }`, "address_by_launcher = true", 1), "pre_claim_address = false\n", "", 1), wantErr: "a firecracker relay needs relay.build_link"},
+		{name: "a firecracker relay with a pre-claim address", text: strings.Replace(relayFirecracker, "pre_claim_address = false\n", "", 1), wantErr: "a firecracker relay declares relay.pre_claim_address = false"},
+		{name: "a firecracker relay with a resolver configuration", text: strings.Replace(relayFirecracker, "no_resolver_config = true\n", "", 1), wantErr: "a firecracker relay declares relay.no_resolver_config = true"},
+		{name: "a firecracker relay that requires a token it is not given", text: strings.Replace(relayFirecracker, " warden.claim_token={token}", "", 1), wantErr: "firecracker.append holds no {token}"},
+		{name: "a release with [firecracker]", text: releaseDir + "[firecracker]\nbinary = \"f\"\n", wantErr: "a release target has no launcher and no launcher's table"},
 		{name: "no attachment", text: strings.Replace(collectorDisk, `attachment = "claims"`, "", 1), wantErr: "collector.attachment is missing; it is one of claims, listens"},
 		{name: "an unknown attachment", text: strings.Replace(collectorDisk, `attachment = "claims"`, `attachment = "dials"`, 1), wantErr: `collector.attachment "dials" is not one this harness knows (claims, listens)`},
 		{name: "a collector that claims, external", text: "role = \"collector\"\nos = [\"linux\"]\nlauncher = \"external\"\n[external]\nurl = \"u\"\n[collector]\nattachment = \"claims\"\n", wantErr: `a collector that claims is started against a claim address, so its launcher is "exec" or "oci"`},

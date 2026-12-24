@@ -290,6 +290,9 @@ func TestProbe(t *testing.T) {
 		{name: "root, qemu", p: Probe{Euid: 0, NetNS: ok}, launcher: "qemu"},
 		{name: "qemu as a user", p: Probe{Euid: 1000, NetNS: ok}, launcher: "qemu", wantErr: "the qemu launcher needs root, since the harness makes the guest's taps and bridges"},
 		{name: "qemu in a user namespace", p: Probe{Euid: 0, InUserNS: true, NetNS: ok}, launcher: "qemu", wantErr: "runs as uid 0 in a user namespace of its own"},
+		{name: "root, firecracker", p: Probe{Euid: 0, NetNS: ok}, launcher: "firecracker"},
+		{name: "firecracker as a user", p: Probe{Euid: 1000, NetNS: ok}, launcher: "firecracker", wantErr: "the firecracker launcher needs root, since the harness makes the guest's taps and bridges, and firecracker opens the taps and /dev/kvm"},
+		{name: "firecracker in a user namespace", p: Probe{Euid: 0, InUserNS: true, NetNS: ok}, launcher: "firecracker", wantErr: "runs as uid 0 in a user namespace of its own"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

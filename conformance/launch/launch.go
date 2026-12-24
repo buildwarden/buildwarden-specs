@@ -7,7 +7,9 @@
 // which start each instance in the Linux sandbox (package sandbox), an exec
 // relay as a process and an oci relay as a container of the runtime the file
 // names; the qemu launcher for a relay's VM image, which boots each instance
-// as a VM in the sandbox's relay namespace; on darwin, which has no sandbox,
+// as a VM in the sandbox's relay namespace; the firecracker launcher, which
+// boots each instance of such an image there too, under firecracker, on
+// Linux on amd64 under KVM alone; on darwin, which has no sandbox,
 // the exec and qemu launchers for a relay on a frames link alone, and the vz
 // launcher, darwin's own, which boots a VM image under Apple's
 // Virtualization framework, each of which starts an instance as a process of
@@ -55,8 +57,12 @@ const (
 	LogLimit = 1 << 20
 )
 
-// hostOS is the operating system the launchers start components on.
-var hostOS = runtime.GOOS
+// hostOS and hostArch are the operating system and the architecture the
+// launchers start components on.
+var (
+	hostOS   = runtime.GOOS
+	hostArch = runtime.GOARCH
+)
 
 // ErrNotBuilt is wrapped by the error for a target whose launcher or
 // attachment this harness does not build yet.
@@ -67,6 +73,10 @@ func Attach(f target.File) (attach.Attachment, error) {
 	switch {
 	case f.Role == "release":
 		return NewRelease(f.Path, f.Release.Source, filepath.Dir(f.Path), true)
+	// Before darwin's: firecracker's own refusal says why it does not run
+	// on this host.
+	case f.Launcher == "firecracker":
+		return newFirecrackerRelay(f)
 	case f.Role == "relay" && f.Launcher != "external" && hostOS == "darwin":
 		return onDarwin(f, interfaceAddrs, probeRedirect)
 	case f.Launcher == "qemu":

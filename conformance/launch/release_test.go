@@ -151,7 +151,7 @@ func TestRunToPowerOff(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := parse(t, qemuRelayFile)
-			m := vmm{table: "qemu", argv: func(target.File, io.Writer, map[string]string) ([]string, error) {
+			m := vmm{table: "qemu", argv: func(target.File, string, io.Writer, map[string]string) ([]string, error) {
 				return []string{exe, "console=init: no token", tt.how}, nil
 			}}
 			a := &vmRelay{f: f, vmm: m, sb: loopbackGuests{loopbackVM{tt.claim}}, ready: regexp.MustCompile("^never$")}
