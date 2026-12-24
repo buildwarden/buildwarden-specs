@@ -87,6 +87,9 @@ func (f File) Declared() Declared {
 	case "vz":
 		argv = Argv{{Words: []string{f.VZ.Append}}} // as qemu's
 		d.FreshInstances = true
+	case "firecracker":
+		argv = Argv{{Words: []string{f.Firecracker.Append}}} // as qemu's
+		d.FreshInstances = true
 	case "external":
 		d.FreshInstances = len(f.External.Request) > 0
 	}

@@ -19,7 +19,7 @@ func newQEMURelay(f target.File) (attach.Attachment, error) {
 	return newVMRelay(f, vmm{
 		table: "qemu", programKey: "binary",
 		program: q.Binary, kernel: q.Kernel, initrd: q.Initrd, ready: q.Ready,
-		argv: func(f target.File, log io.Writer, v map[string]string) ([]string, error) {
+		argv: func(f target.File, _ string, log io.Writer, v map[string]string) ([]string, error) {
 			accel, why := hostAccel()
 			_, _ = fmt.Fprintf(log, "qemu launcher: accelerator %s (%s)\n", accel, why)
 			return qemuArgv(f, hostOS, accel, v)
@@ -34,12 +34,20 @@ func hostAccel() (accel, why string) {
 	if hostOS == "darwin" {
 		return "hvf", "this host is darwin"
 	}
-	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
-	if err != nil {
+	if openKVM() != nil {
 		return "tcg", "/dev/kvm does not open on this host"
 	}
-	_ = f.Close()
 	return "kvm", "/dev/kvm opens"
+}
+
+// openKVM is nil when /dev/kvm opens for reading and writing, as a VM's
+// program opens it, and otherwise why it does not. The tests replace it.
+var openKVM = func() error {
+	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // qemuArgv is the qemu command line that boots the file's image on a host of

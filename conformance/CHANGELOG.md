@@ -58,6 +58,21 @@ line of `go.work` to it.
   `conformance/vzrun`, a Swift program that is built with `swiftc` and signed
   ad hoc with its entitlements file, from the same version of the harness.
   Its kernel's console is `hvc0`.
+- The `firecracker` launcher boots a relay's Linux VM image on Linux on
+  amd64, as root, under firecracker on KVM, in the sandbox's relay namespace
+  on the links the `qemu` launcher gives one there. Its table is
+  `[firecracker]`: `binary`, `kernel` (a `bzImage` or an ELF, as
+  firecracker's boot source takes), `initrd`, `memory_mib`, `append` and
+  `ready`, each required, with no default, the last five as `[qemu]`'s. The
+  target's `os` is `["linux"]` alone and its link `ip`, besides what a
+  `qemu` relay declares; anything else is an error. A host other than linux
+  on amd64, or whose `/dev/kvm` does not open, is refused before anything is
+  made. firecracker opens each NIC as a tap by its name, so the sandbox makes
+  a `firecracker` relay's taps persistent and holds none of them
+  (`sandbox.GuestTaps`); they go with the relay's namespace. The VM is
+  booted from a configuration file in a directory of the instance's, which
+  only its owner reads and which holds the claim token, with firecracker's
+  API off and its own log on its standard error.
 - `sandbox.Instance.GuestNICs` replaces `Taps`, since a guest's NIC is no
   longer always a tap, and `netstack.New` takes any `io.ReadWriteCloser` that
   carries a frame per read and write.

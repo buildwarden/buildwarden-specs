@@ -9,7 +9,7 @@
 //
 //	role     = "relay" | "collector" | "release"     required
 //	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on (not for a release)
-//	launcher = "exec" | "oci" | "qemu" | "vz" | "external"  required (not for a release)
+//	launcher = "exec" | "oci" | "qemu" | "vz" | "firecracker" | "external"  required (not for a release)
 //
 //	[exec]                                           launcher "exec": a program
 //	argv     = ["path", "--flag", "{placeholder}", ["--opt", "{script}"]]
@@ -38,6 +38,14 @@
 //	initrd     = "path/initramfs"
 //	memory_mib = 512
 //	append     = "console=hvc0 key={token} ..."
+//	ready      = "regular expression"
+//
+//	[firecracker]                                    launcher "firecracker": a relay's VM image, booted by firecracker
+//	binary     = "path/firecracker"                  the firecracker program
+//	kernel     = "path/vmlinuz"                      these as [qemu]'s; the kernel a bzImage or an ELF
+//	initrd     = "path/initramfs"
+//	memory_mib = 512
+//	append     = "console=ttyS0 reboot=k key={token} ..."
 //	ready      = "regular expression"
 //
 //	[external]                                       launcher "external": already running
@@ -118,12 +126,23 @@
 // console (hvc0). The other keys are [qemu]'s of the same name, with its
 // placeholders, and the relay declares what a qemu one does.
 //
+// A firecracker target is the same image under firecracker, on KVM: its os
+// is ["linux"] alone, the one system firecracker runs on, and its link
+// "ip", since firecracker opens each NIC as a tap by its name and takes no
+// socket. Every key of [firecracker] is required, with no default. binary is
+// the firecracker program, found as qemu's is; kernel is what firecracker's
+// boot source takes, a bzImage or an ELF; the other keys are [qemu]'s of the
+// same name, with its placeholders, and firecracker adds words of its own to
+// the kernel command line (its devices, pci=off). The VM has one CPU, an
+// entropy device and the serial console (ttyS0), and the relay declares what
+// a qemu one does.
+//
 // pre_claim_address = false declares that a vm-mode relay's build
 // interface holds no address before the claim (relay-claim CLAIM-38): the
 // sandbox puts none on it, and a claim without a build_link is then
 // expected to be refused. Its default, true, is the address the sandbox
 // puts on an exec or oci relay's build interface. It is given for an "ip"
-// link, or by a qemu relay on either, or by a vz relay.
+// link, or by a qemu relay on either, or by a vz or firecracker relay.
 //
 // kernel_interface = true declares that a relay on a frames link does not
 // read the link's frames itself: they reach a network card of its own
@@ -174,7 +193,7 @@ import (
 // it does.
 var (
 	Roles       = []string{"relay", "collector", "release"}
-	Launchers   = []string{"exec", "oci", "qemu", "vz", "external"}
+	Launchers   = []string{"exec", "oci", "qemu", "vz", "firecracker", "external"}
 	OSes        = []string{"linux", "darwin", "windows"}
 	Modes       = []string{"host", "vm", "container"}
 	Links       = []string{"frames", "ip"}
@@ -191,11 +210,13 @@ type File struct {
 	OS       []string `toml:"os"`
 	Launcher string   `toml:"launcher"`
 
-	Exec     *Exec     `toml:"exec"`
-	OCI      *OCI      `toml:"oci"`
-	QEMU     *QEMU     `toml:"qemu"`
-	VZ       *VZ       `toml:"vz"`
-	External *External `toml:"external"`
+	Exec *Exec `toml:"exec"`
+	OCI  *OCI  `toml:"oci"`
+	QEMU *QEMU `toml:"qemu"`
+	VZ   *VZ   `toml:"vz"`
+	// Firecracker is the firecracker launcher's table.
+	Firecracker *Firecracker `toml:"firecracker"`
+	External    *External    `toml:"external"`
 
 	Relay     *Relay     `toml:"relay"`
 	Collector *Collector `toml:"collector"`
@@ -255,6 +276,19 @@ type QEMU struct {
 // QEMU's of the same name.
 type VZ struct {
 	Runner    string `toml:"runner"`
+	Kernel    string `toml:"kernel"`
+	Initrd    string `toml:"initrd"`
+	MemoryMiB int    `toml:"memory_mib"`
+	Append    string `toml:"append"`
+	Ready     string `toml:"ready"`
+}
+
+// Firecracker is the firecracker launcher's table: a relay's VM image, a
+// Linux kernel and an initramfs, booted by the firecracker program it names.
+// Every key is required, and each but Binary is QEMU's of the same name;
+// Kernel is a bzImage or an ELF, as firecracker's boot source takes.
+type Firecracker struct {
+	Binary    string `toml:"binary"`
 	Kernel    string `toml:"kernel"`
 	Initrd    string `toml:"initrd"`
 	MemoryMiB int    `toml:"memory_mib"`
@@ -441,7 +475,7 @@ func (f File) check() error {
 	if err := oneOf("launcher", f.Launcher, Launchers); err != nil {
 		return err
 	}
-	tables := map[string]bool{"exec": f.Exec != nil, "oci": f.OCI != nil, "qemu": f.QEMU != nil, "vz": f.VZ != nil, "external": f.External != nil}
+	tables := map[string]bool{"exec": f.Exec != nil, "oci": f.OCI != nil, "qemu": f.QEMU != nil, "vz": f.VZ != nil, "firecracker": f.Firecracker != nil, "external": f.External != nil}
 	for _, l := range Launchers {
 		switch {
 		case l == f.Launcher && !tables[l]:
@@ -470,7 +504,7 @@ func (f File) checkRelease() error {
 	switch {
 	case len(f.OS) > 0:
 		return errors.New("a release target has no os: it is files, and the harness starts its binary for this host itself")
-	case f.Launcher != "" || f.Exec != nil || f.OCI != nil || f.QEMU != nil || f.VZ != nil || f.External != nil:
+	case f.Launcher != "" || f.Exec != nil || f.OCI != nil || f.QEMU != nil || f.VZ != nil || f.Firecracker != nil || f.External != nil:
 		return errors.New("a release target has no launcher and no launcher's table: the harness starts the release's binary on its launch interface itself")
 	case f.Relay != nil || f.Collector != nil:
 		return errors.New("the tables [relay] and [collector] are for a running component, and this target's role is release")
@@ -513,8 +547,10 @@ func (f File) checkRelay() error {
 		case r.Mode != "vm":
 			return fmt.Errorf("relay.pre_claim_address is a vm-mode relay's, and this relay's mode is %q", r.Mode)
 		// A qemu or vz relay's build link is its guest's NIC on either kind
-		// of link, and the harness addresses it on neither.
-		case (r.Link != "ip" && f.Launcher != "qemu" && f.Launcher != "vz") || r.BuildLink == nil:
+		// of link, and the harness addresses it on neither. A firecracker
+		// relay's is too, and its own check refuses a link that is not "ip",
+		// naming why.
+		case (r.Link != "ip" && !slices.Contains([]string{"qemu", "vz", "firecracker"}, f.Launcher)) || r.BuildLink == nil:
 			return errors.New("relay.pre_claim_address = false is for a relay on an \"ip\" link with a build_link, the build interface that a claim with one addresses")
 		}
 	}
@@ -547,6 +583,8 @@ func (f File) checkRelay() error {
 		return f.checkQEMU()
 	case "vz":
 		return f.checkVZ()
+	case "firecracker":
+		return f.checkFirecracker()
 	}
 	if r.TokenRequired {
 		return errors.New("relay.token_required is for a relay the harness starts, with {token} in its command line or env; an external relay's token is external.token")
@@ -652,6 +690,28 @@ func (f File) checkVZ() error {
 	return f.checkGuest("vz", z.Append, z.Ready)
 }
 
+// checkFirecracker checks a firecracker relay: its table, the one system
+// and link it can be on, and what its [relay] must declare.
+func (f File) checkFirecracker() error {
+	c := f.Firecracker
+	if err := required("firecracker", c.MemoryMiB, [][2]string{
+		{"binary", c.Binary}, {"kernel", c.Kernel}, {"initrd", c.Initrd},
+		{"append", c.Append}, {"ready", c.Ready},
+	}); err != nil {
+		return err
+	}
+	if err := checkText("firecracker.binary", c.Binary, nil); err != nil {
+		return err
+	}
+	switch {
+	case !slices.Equal(f.OS, []string{"linux"}):
+		return fmt.Errorf("a firecracker relay's os is [\"linux\"] alone, the one system firecracker runs on, and this target's is %q", f.OS)
+	case f.Relay.Link != "ip":
+		return fmt.Errorf("a firecracker relay's relay.link is \"ip\", firecracker opening its NICs as taps by name, and this relay's is %q", f.Relay.Link)
+	}
+	return f.checkGuest("firecracker", c.Append, c.Ready)
+}
+
 // required is an error for the first of a guest launcher's keys, each a name
 // and its value, or its memory_mib, that the table does not give.
 func required(table string, memoryMiB int, keys [][2]string) error {
@@ -666,9 +726,10 @@ func required(table string, memoryMiB int, keys [][2]string) error {
 	return nil
 }
 
-// checkGuest checks what the launchers of a guest, qemu and vz, have in
-// common: its kernel command line and ready pattern, the table's append and
-// ready, and what its [relay] must declare of a guest the harness boots.
+// checkGuest checks what the launchers of a guest, qemu, vz and
+// firecracker, have in common: its kernel command line and ready pattern,
+// the table's append and ready, and what its [relay] must declare of a guest
+// the harness boots.
 func (f File) checkGuest(launcher, appendLine, ready string) error {
 	r := f.Relay
 	for _, n := range placeholderNames(appendLine) {

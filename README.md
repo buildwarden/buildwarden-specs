@@ -114,7 +114,8 @@ These hold in every specification directory.
   test: its `role` (`relay` or `collector`), the host operating systems it
   runs on (`os`), its `launcher` (`exec`, a program; `oci`, an image;
   `qemu`, a relay's VM image; `vz`, the same under Apple's Virtualization
-  framework; `external`, already running) with that
+  framework; `firecracker`, the same under firecracker; `external`, already
+  running) with that
   launcher's table, and the attachment
   points of its role in `[relay]` or `[collector]`. A relay's release, the
   role `release`, is files and not a running component: its file has no
@@ -144,14 +145,14 @@ These hold in every specification directory.
   that reason, and those for a relay on a kernel interface (GUEST-2, and DNS
   over TCP) run as on an `ip` link. On an `ip` link the key is an error.
   This harness release runs a collector that claims by `exec`, a relay by
-  `exec`, `oci` or `qemu` in the Linux sandbox (below), on darwin a relay by
+  `exec`, `oci`, `qemu` or `firecracker` in the Linux sandbox (below), on darwin a relay by
   `exec` or `qemu` on a `frames` link, or by `vz`, as a process of the host
   (below), and a
   relay by `external`; a collector by `oci` and a collector that `listens` are
   errors that say they are not built yet, and on darwin so is any other
   relay that a launcher starts.
-- **The sandbox.** `conformance/sandbox` is where the `exec`, `oci` and
-  `qemu` launchers start each instance of a relay, on Linux only: network
+- **The sandbox.** `conformance/sandbox` is where the `exec`, `oci`, `qemu`
+  and `firecracker` launchers start each instance of a relay, on Linux only: network
   namespaces that are the relay's whole world, made by the harness over
   rtnetlink with no program run but the relay the target file names and, for
   `oci`, the container runtime it names. Every address of the documentation
@@ -176,12 +177,18 @@ These hold in every specification directory.
   build link's NIC is the relay's end of the socket pair itself. The guest
   holds the relay's upstream address and serves its claim endpoint there,
   and nothing but the build environment sends it a frame on its build link
-  first.
+  first. A `firecracker` relay's VM is on the same links, on an `ip` link
+  alone, under KVM with no emulation in its place, on Linux on amd64:
+  firecracker opens each tap by its name, so the taps are persistent and held
+  by nothing of the harness's, and go with the relay's namespace. The VM's
+  configuration, its claim token included, is a file that only its owner
+  reads, removed with the instance, and never on firecracker's command line.
+  firecracker runs as root without its jailer, as qemu does here.
   Every link and container is named after
   the harness process and the instance and removed when the instance ends, so
   two runs share a host. Building it needs root or, for `exec`, unprivileged
   user namespaces, in which case the command re-runs itself in a user
-  namespace of its own; `oci` and `qemu` need root. A sandbox that cannot be built is
+  namespace of its own; `oci`, `qemu` and `firecracker` need root. A sandbox that cannot be built is
   an error that names what is missing, never a skip. The package comment
   gives the address plan.
 - **On darwin**, which has no sandbox, the `exec` launcher starts a relay

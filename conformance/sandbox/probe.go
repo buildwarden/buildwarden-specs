@@ -31,14 +31,14 @@ type Probe struct {
 // check is nil when this process may build the sandbox for the launcher
 // named, and otherwise an error that names what is missing.
 func (p Probe) check(launcher string) error {
-	if (launcher == "oci" || launcher == "qemu") && (p.Euid != 0 || p.InUserNS) {
+	if (launcher == "oci" || launcher == "qemu" || launcher == "firecracker") && (p.Euid != 0 || p.InUserNS) {
 		who := fmt.Sprintf("uid %d", p.Euid)
 		if p.InUserNS {
 			who += " in a user namespace of its own"
 		}
 		why := "since the harness joins the network namespace the container runtime made to give the container its links"
-		if launcher == "qemu" {
-			why = "since the harness makes the guest's taps and bridges, and qemu opens the taps and /dev/kvm"
+		if launcher == "qemu" || launcher == "firecracker" {
+			why = "since the harness makes the guest's taps and bridges, and " + launcher + " opens the taps and /dev/kvm"
 		}
 		return fmt.Errorf("%w: the %s launcher needs root, %s, and this process runs as %s", ErrPrivilege, launcher, why, who)
 	}
