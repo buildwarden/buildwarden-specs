@@ -9,6 +9,7 @@ use (
 	./relay-claim
 	./relay-guest-api
 	./relay-release-forms
+	./relay-shape-linux-vm
 )
 
 // The harness version in progress, which is the version at the head of

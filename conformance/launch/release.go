@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -38,6 +39,8 @@ var hostLink = &target.BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", G
 // fixture releases under go test, as a process of this host with its claim
 // endpoint on loopback. A binary started to be refused runs as a process of
 // this host either way: it must exit before it serves anything (FORM-29).
+// A VM of the release's files is booted as the qemu launcher boots a relay's
+// VM image, when sandboxed only, on this host's architecture.
 type releaseAttachment struct {
 	name      string
 	src       *release.Source
@@ -67,6 +70,8 @@ func NewRelease(name, source, dir string, sandboxed bool) (attach.Release, error
 		// the report names it so.
 		a.declared.Launcher = "exec"
 		a.declared.Launches = runtime.GOOS == "linux"
+		_, known := machines[runtime.GOARCH]
+		a.declared.Boots = a.declared.Launches && known
 	} else {
 		a.declared.Launches = runtime.GOOS != "windows"
 	}
@@ -74,13 +79,18 @@ func NewRelease(name, source, dir string, sandboxed bool) (attach.Release, error
 	// cannot read declares none, and the case that reads it says why.
 	ctx, cancel := context.WithTimeout(context.Background(), release.FetchLimit)
 	defer cancel()
+	a.declared.ManifestUnread = true
 	if b, err := src.Manifest(ctx); err == nil {
 		if m, err := release.Parse(b); err == nil {
+			a.declared.ManifestUnread = false
 			for _, bin := range m.Binaries {
 				if bin.OS == runtime.GOOS && bin.Arch == runtime.GOARCH && bin.Runs("host") && release.CheckName(bin.File.Name) == nil {
 					a.declared.HostBinary = bin.File.Name
 					break
 				}
+			}
+			for _, s := range m.Shapes {
+				a.declared.Shapes = append(a.declared.Shapes, target.ReleaseShape{Name: s.Shape, OS: s.OS, Arch: s.Arch})
 			}
 		}
 	}
@@ -227,6 +237,72 @@ func (a *releaseAttachment) RunHost(ctx context.Context, name, omit string) (int
 	}
 	_ = p.Stop()
 	return p.cmd.ProcessState.ExitCode(), p.Log(), nil
+}
+
+// machine is how the qemu launcher boots a VM of one architecture.
+type machine struct{ binary, machine, console, pkg string }
+
+// machines are the machines a release's VM is booted on, by Go's name of the
+// host's architecture, whose kernels alone it runs. pkg is Debian's package
+// of the binary.
+var machines = map[string]machine{
+	"amd64": {"qemu-system-x86_64", "q35", "ttyS0", "qemu-system-x86"},
+	"arm64": {"qemu-system-aarch64", "virt", "ttyAMA0", "qemu-system-arm"},
+}
+
+// vm is a VM of the release's files as the qemu launcher's relay, booted
+// from copies in a directory of its own, whatever the source.
+func (a *releaseAttachment) vm(ctx context.Context, vm attach.VM) (*vmRelay, error) {
+	if !a.declared.Boots {
+		return nil, fmt.Errorf("%s: this harness boots a release's VM in the Linux sandbox, on amd64 and arm64, and this host is %s/%s", a.name, runtime.GOOS, runtime.GOARCH)
+	}
+	m := machines[runtime.GOARCH]
+	if _, err := exec.LookPath(m.binary); err != nil {
+		return nil, fmt.Errorf("%s: booting a release's VM needs %s: install qemu (on Debian and Ubuntu, `sudo apt-get install %s`): %w", a.name, m.binary, m.pkg, err)
+	}
+	kernel, err := a.local(ctx, vm.Kernel)
+	if err != nil {
+		return nil, err
+	}
+	initrd, err := a.local(ctx, vm.Initrd)
+	if err != nil {
+		return nil, err
+	}
+	noAddress := false
+	r, err := newQEMURelay(target.File{
+		Path: a.name, Role: "relay", OS: []string{"linux"}, Launcher: "qemu",
+		QEMU: &target.QEMU{
+			Binary: m.binary, Machine: m.machine, Kernel: kernel, Initrd: initrd, MemoryMiB: vm.MemoryMiB,
+			Append: strings.ReplaceAll(vm.Append, "{console}", m.console), Ready: vm.Ready,
+		},
+		Relay: &target.Relay{Mode: "vm", Link: "ip", BuildLink: &vm.BuildLink, PreClaimAddress: &noAddress},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r.(*vmRelay), nil
+}
+
+func (a *releaseAttachment) StartVM(ctx context.Context, vm attach.VM) (attach.Instance, attach.Network, error) {
+	r, err := a.vm(ctx, vm)
+	if err != nil {
+		return nil, nil, err
+	}
+	in, err := r.Start(ctx, attach.Params{})
+	if err != nil {
+		_ = r.Close()
+		return nil, nil, err
+	}
+	return &closing{Instance: in, close: r.Close}, r.sb.Harness(), nil
+}
+
+func (a *releaseAttachment) RunVM(ctx context.Context, vm attach.VM) (attach.VMRun, error) {
+	r, err := a.vm(ctx, vm)
+	if err != nil {
+		return attach.VMRun{}, err
+	}
+	run, err := r.runToPowerOff(ctx)
+	return run, errors.Join(err, r.Close())
 }
 
 // run starts bin in host mode with claim and token, less the value omit

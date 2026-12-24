@@ -27,8 +27,9 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 | 5, the executor's `initialize` | [`executor-initialize`](executor-initialize/v1.md) | `INIT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/executor-initialize/v0.1.0) |
 | 6, the bootstrap config | [`bootstrap-config`](bootstrap-config/v1.md) | `BOOTCFG` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/bootstrap-config/v0.1.0); `v0.2.0` is next |
 | 8, the relay's release forms | [`relay-release-forms`](relay-release-forms/v1.md) | `FORM` | Not yet released |
+| 8, the shape `linux-vm/v1` of a release | [`relay-shape-linux-vm`](relay-shape-linux-vm/v1.md) | `LINUXVM` | Not yet released |
 
-`conformance/` is not a specification: it is the harness the seven suites share,
+`conformance/` is not a specification: it is the harness the eight suites share,
 a Go module released under its own tags `conformance/vX.Y.Z`, with no
 requirements and no binaries of its own.
 
@@ -46,8 +47,11 @@ name `driver-contract/` is reserved for the driver contract (seam 9).
 | The disk collector, `cmd/collector` | [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden) | `collector-outputs` and `collector-inputs` (collector), `bootstrap-config` (producer), `relay-claim` (claimant) |
 | The executor, `cmd/warden-io` | [buildwarden/buildwarden](https://github.com/buildwarden/buildwarden) | `executor-initialize`, `bootstrap-config` (reader) |
 
-No implementation of `relay-release-forms` is known yet: the Go relay's
-releases predate it, and its document lists how they differ (Known
+The releases of
+[buildwarden-relay](https://github.com/buildwarden/buildwarden-relay)
+implement `relay-release-forms`, and `relay-shape-linux-vm` (release) from the
+first one that carries its Linux VM image. The Go relay's releases predate
+`relay-release-forms`, and its document lists how they differ (Known
 divergences).
 
 ## Conventions
@@ -122,7 +126,9 @@ These hold in every specification directory.
   `os`, no launcher and no launcher's table, only `[release]`, whose `source`
   is the release's base location or its manifest, an `https` URL or a path;
   the harness starts the release's binary for its own host itself, in the
-  Linux sandbox, on the binary's launch interface. It names no
+  Linux sandbox, on the binary's launch interface, and boots a VM of a
+  shape's files there as a `qemu` relay's, which needs what that one does:
+  root, and qemu for the host's architecture. It names no
   specification and no version, and a release's file names no producer and
   no digest. A key the format does not name is an error. Command lines
   hold placeholders, `{claim}`, `{token}`, for a relay on an `ip` link
@@ -377,7 +383,7 @@ named so in the table and nothing is run against it.
 
 ## Working here
 
-The seven modules form one workspace, `go.work`, whose `replace` line names
+The eight specifications' modules and the harness's form one workspace, `go.work`, whose `replace` line names
 the harness version in progress, the one at the head of
 `conformance/CHANGELOG.md`.
 

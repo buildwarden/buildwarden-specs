@@ -60,12 +60,24 @@ type Declared struct {
 	// host. The launch cases need both.
 	HostBinary string
 	Launches   bool
+	// Shapes are the shape entries of the release's manifest, and Boots says
+	// that the attachment can boot a VM of the release's files on this host.
+	// ManifestUnread says that the manifest could not be read or decoded, so
+	// that HostBinary and Shapes say nothing: a case that goes by them runs
+	// all the same, and fails with the reason, rather than be not applicable.
+	Shapes         []ReleaseShape
+	Boots          bool
+	ManifestUnread bool
 
 	// FreshInstances says that the harness can have a fresh instance for
 	// each case that ends one. Without it the target is one instance, and
 	// a case that ends its instance is not applicable.
 	FreshInstances bool
 }
+
+// ReleaseShape is a shape entry of a release's manifest: its name and the
+// platform it is for.
+type ReleaseShape struct{ Name, OS, Arch string }
 
 // Declared is what the file declares.
 func (f File) Declared() Declared {

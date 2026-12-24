@@ -1,12 +1,21 @@
 # Changelog
 
-The harness the seven specifications' suites share, released as the tags
+The harness the eight specifications' suites share, released as the tags
 `conformance/vX.Y.Z`. The newest version comes first. A change to this
 directory adds the version it will be released as, and raises the `replace`
 line of `go.work` to it.
 
 ## v0.3.0
 
+- A release's attachment boots a VM of the release's files, as the document
+  of a shape has a launcher boot it, in the Linux sandbox and as the `qemu`
+  launcher boots a relay's VM image: `attach.Release.StartVM` returns one
+  that serves its claim endpoint, and `RunVM` waits for one that is to power
+  itself off (`attach.VM`, `attach.VMRun`). They need root and qemu for the
+  host's architecture, and say which package has it.
+- A release's attachment declares the shapes of its manifest
+  (`target.Declared.Shapes`), whether it can boot one on this host
+  (`Boots`), and that its manifest could not be read (`ManifestUnread`).
 - The `qemu` launcher boots a relay that is not Linux, a unikernel, too, and
   on a `frames` link:
   - a `qemu` relay's `relay.link` may be `frames`, with `pre_claim_address =

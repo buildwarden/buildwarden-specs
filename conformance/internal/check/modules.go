@@ -80,7 +80,7 @@ func Modules(fsys fs.FS, specs []string) error {
 	}
 	for _, u := range used {
 		if !slices.Contains(dirs, u) {
-			p.addf(WorkFile, "uses ./%s, which is not one of the seven modules", u)
+			p.addf(WorkFile, "uses ./%s, which is not one of the modules", u)
 		}
 	}
 	// The pre-releases of the harness's head that a specification's go.mod
