@@ -32,6 +32,7 @@ func addBridge(string) error                    { return errNotLinux }
 func noIPv6Address(string) error                { return errNotLinux }
 func setMaster(string, string) error            { return errNotLinux }
 func openTap(string) (*os.File, error)          { return nil, errNotLinux }
+func persistTap(*os.File) error                 { return errNotLinux }
 
 // Reexec is nil off Linux, where no relay target runs.
 func Reexec(target.File, []string) *exec.Cmd { return nil }

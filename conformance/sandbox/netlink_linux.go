@@ -129,6 +129,21 @@ func openTap(name string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), "tap-"+name), nil
 }
 
+// persistTap makes the tap that tap holds persistent, so that it stays when
+// tap is closed, and closes tap: the tap can then be opened by its name, as
+// a program that takes no descriptor does, and is removed with its network
+// namespace.
+func persistTap(tap *os.File) error {
+	err := unix.IoctlSetInt(int(tap.Fd()), unix.TUNSETPERSIST, 1)
+	if cerr := tap.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("TUNSETPERSIST: %w", err)
+	}
+	return nil
+}
+
 // addDefaultRoute adds the default route via gw.
 func addDefaultRoute(gw netip.Addr) error {
 	a := gw.As4()

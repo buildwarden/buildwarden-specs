@@ -32,12 +32,18 @@ var limitedBroadcast = netip.MustParsePrefix("255.255.255.255/32")
 type Sandbox struct {
 	link Link
 	// guest says that the relay is a guest of a VM in the relay's
-	// namespace (the qemu launcher): the relay's end of a veth link holds
-	// no address and is bridged to a tap, the guest's NIC.
+	// namespace (the qemu and firecracker launchers): the relay's end of a
+	// veth link holds no address and is bridged to a tap, the guest's NIC.
 	guest bool
-	dir   string
-	ns    *os.File
-	book  book[*Instance]
+	// persistentTaps says that the VM's program opens each tap by its name
+	// (GuestTaps), as firecracker does, and takes no descriptor: each tap
+	// is made persistent and let go before the program starts, since a tap
+	// that is still held cannot be opened again. It goes with the relay's
+	// network namespace.
+	persistentTaps bool
+	dir            string
+	ns             *os.File
+	book           book[*Instance]
 }
 
 // New builds the sandbox for the relay target f: its build link, and the
@@ -55,7 +61,8 @@ func New(f target.File) (*Sandbox, error) {
 	}
 	s, err := newSandbox(link)
 	if s != nil {
-		s.guest = f.Launcher == "qemu"
+		s.guest = f.Launcher == "qemu" || f.Launcher == "firecracker"
+		s.persistentTaps = f.Launcher == "firecracker"
 	}
 	return s, err
 }
@@ -135,7 +142,8 @@ type Instance struct {
 	buildNS     *os.File
 	relayFrames *os.File
 	frames      net.Conn
-	// taps are the taps of a guest's veth links, in the order of GuestTaps.
+	// taps are the taps of a guest's veth links, in the order of GuestTaps;
+	// none when they are persistent, which nothing of the harness's holds.
 	taps []*os.File
 }
 
@@ -166,7 +174,8 @@ func (in *Instance) Upstream() (relay, harness netip.Prefix) { return Upstream(i
 // GuestNICs are a guest's NICs, open for its VM to inherit, the build link's
 // first, in the order of GuestMACs: a tap, or on a frame link the guest's
 // end of the socket pair. There are none unless the sandbox's relay is a
-// guest.
+// guest, and no tap when the taps are persistent: the VM's program then
+// opens each by its name in GuestTaps.
 func (in *Instance) GuestNICs() []*os.File {
 	if in.s.guest && in.relayFrames != nil {
 		return append([]*os.File{in.relayFrames}, in.taps...)
@@ -272,7 +281,15 @@ func (in *Instance) bridges() error {
 			if err != nil {
 				return fmt.Errorf("the tap %s: %w", GuestTaps[i], err)
 			}
-			in.taps = append(in.taps, tap)
+			if in.s.persistentTaps {
+				// The tap outlives its file, which is closed at once, and
+				// is removed with the relay's namespace.
+				if err := persistTap(tap); err != nil {
+					return fmt.Errorf("the tap %s, made persistent: %w", GuestTaps[i], err)
+				}
+			} else {
+				in.taps = append(in.taps, tap)
+			}
 			if err := addBridge(GuestBridges[i]); err != nil {
 				return fmt.Errorf("the bridge %s: %w", GuestBridges[i], err)
 			}

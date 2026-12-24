@@ -22,7 +22,8 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
-// vmRelay is what the launchers of a relay's VM image, qemu and vz, share:
+// vmRelay is what the launchers of a relay's VM image, qemu, vz and
+// firecracker, share:
 // each start boots a fresh VM of the image, by a program that runs one VM
 // and exits with it, on links that guests makes. In an instance of the Linux
 // sandbox that is a tap for each of the relay's veth links, bridged to it,
@@ -51,9 +52,13 @@ type vmm struct {
 	ready                   string
 	// argv is the command line that boots the file's image with the kernel
 	// command line's placeholders at v. The VM's NICs are the inherited
-	// file descriptors 3 and 4, in the order of sandbox.GuestMACs. What
-	// the launcher chose for this host it says in log.
-	argv func(f target.File, log io.Writer, v map[string]string) ([]string, error)
+	// file descriptors 3 and 4, in the order of sandbox.GuestMACs, or, when
+	// the guest's taps are persistent, the taps of sandbox.GuestTaps by
+	// name. dir is the instance's own directory, which only its owner
+	// reads and which goes with the instance, for what the program reads
+	// besides its command line. What the launcher chose for this host it
+	// says in log.
+	argv func(f target.File, dir string, log io.Writer, v map[string]string) ([]string, error)
 }
 
 // newVMRelay is the attachment of f, whose VMs m runs: an error when the
@@ -172,6 +177,8 @@ type vmInstance struct {
 	done     chan struct{}
 	log      logBuffer
 	console  *console
+	// dir is the instance's own directory (vmm.argv), removed by Stop.
+	dir      string
 	stopOnce sync.Once
 	stopErr  error
 
@@ -217,7 +224,12 @@ func (in *vmInstance) boot(p attach.Params) error {
 		"upstream_gw":     harness.Addr().String(),
 		"build_mac":       sandbox.GuestMACs[0],
 	}
-	argv, err := in.vmm.argv(in.f, &in.log, v)
+	// MkdirTemp makes it with mode 0700.
+	var err error
+	if in.dir, err = os.MkdirTemp("", "bw-conformance-vm-"); err != nil {
+		return fmt.Errorf("the instance's directory: %w", err)
+	}
+	argv, err := in.vmm.argv(in.f, in.dir, &in.log, v)
 	if err != nil {
 		return err
 	}
@@ -290,15 +302,18 @@ func (in *vmInstance) ReadBack(context.Context) (string, error) {
 }
 
 // Stop ends the VM, terminating its program and killing it if it has not
-// exited within StopGrace, and then removes the instance's links and what the
-// sandbox made for them. A second Stop does nothing more and returns the first's
-// result.
+// exited within StopGrace, and then removes the instance's links, what the
+// sandbox made for them and the instance's directory. A second Stop does
+// nothing more and returns the first's result.
 func (in *vmInstance) Stop() error {
 	in.stopOnce.Do(func() {
 		if in.cmd != nil {
 			stopProcess(in.cmd.Process, in.done, syscall.SIGTERM)
 		}
 		in.stopErr = in.sb.Close()
+		if in.dir != "" {
+			in.stopErr = errors.Join(in.stopErr, os.RemoveAll(in.dir))
+		}
 	})
 	return in.stopErr
 }
