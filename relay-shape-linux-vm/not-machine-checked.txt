@@ -1,0 +1,17 @@
+# The requirements of relay-shape-linux-vm/v1.md that no case of its suite checks, one to a
+# line: the identifier, a space and the reason (see the README's conventions).
+LINUXVM-6 A requirement of the launcher, which the suite does not run; the suite's own boot reads no contents.
+LINUXVM-7 A requirement of the launcher, which the suite does not run: the suite boots the image as this says, and holds no launcher to it.
+LINUXVM-8 A requirement of the launcher, which the suite does not run.
+LINUXVM-9 A requirement of the launcher, which the suite does not run.
+LINUXVM-10 A requirement of the launcher, which the suite does not run.
+LINUXVM-11 A requirement of the launcher, which the suite does not run; the suite's boot gives the machine exactly the memory the entry states.
+LINUXVM-12 A requirement of the launcher, which the suite does not run.
+LINUXVM-15 What the firewall drops is not seen from one accepted claim; the image's builder checks its rules (in buildwarden-relay, cargo xtask appliance check-firewall), and relay-guest-api's GUEST-57 case checks the claim endpoint's address against a relay target.
+LINUXVM-16 A requirement of the launcher, which the suite does not run; the relay's refusal of a claim without a build_link is relay-claim's CLAIM-38, which that suite checks against a relay target.
+LINUXVM-17 A requirement of the launcher, which the suite does not run.
+LINUXVM-18 The harness's machine always has an entropy device, so whether the image waited for it is not seen.
+LINUXVM-19 The ports are bound for the build environment, which the suite does not run; the relay suites do, against a relay target. The harness's machine has no disk, so a boot shows that the image needs none.
+LINUXVM-21 A requirement of the launcher, which the suite does not run.
+LINUXVM-23 A relay's exit after its claim is not something a claimant can ask for; the image's builder checks it (in buildwarden-relay, cargo xtask appliance check).
+LINUXVM-24 A requirement of the launcher, which the suite does not run.

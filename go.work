@@ -9,6 +9,7 @@ use (
 	./relay-claim
 	./relay-guest-api
 	./relay-release-forms
+	./relay-shape-linux-vm
 )
 
 // The harness version in progress, which is the version at the head of
@@ -24,3 +25,5 @@ use (
 replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0 => ./conformance
 
 replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.5 => ./conformance
+
+replace github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.6 => ./conformance

@@ -23,6 +23,9 @@ it will be released as.
 - The Conformance section: a release's binary meets FORM-28 to FORM-31 and
   FORM-33, and a launcher's environment FORM-32 to FORM-38. FORM-32 is the
   environment's.
+- Shapes names the first shape, `linux-vm/v1`, whose document is
+  `relay-shape-linux-vm`. No requirement changes. Released with the harness
+  at `conformance/v0.3.0-dev.6`.
 - G3 is deleted: the Go relay's VM init brings its build interface up
   unaddressed and takes its upstream address by DHCP, which the amended
   FORM-32 allows.

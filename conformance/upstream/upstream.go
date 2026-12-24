@@ -39,7 +39,7 @@ var DocumentationRanges = []netip.Prefix{
 // network, where such a connection fails as that network has it.
 var PrivateRange = netip.MustParsePrefix("10.20.30.0/24")
 
-// HostAddresses are the documentation addresses the seven suites' cases
+// HostAddresses are the documentation addresses the eight suites' cases
 // and the harness itself use, in order. On darwin, which has no sandbox to
 // make the ranges local, each is an alias of the loopback interface that
 // the test machine's provisioning adds (the README's "On darwin"), and the
