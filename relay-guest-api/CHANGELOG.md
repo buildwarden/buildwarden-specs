@@ -59,12 +59,17 @@ it will be released as.
   origin that prefers it; and with `upstream_ca_certs` `null` a request
   inside TLS is answered `502` and recorded, no TLS handshake reaches the
   origin, and HTTP is proxied. Every claim the suite sends carries the
-  harness's CA. The suite needs the harness at
-  `conformance/v0.3.0-dev.4`.
+  harness's CA.
 - The case for GUEST-16 gives each lookup 15 s, not 10: with one resolver
   silent and one refusing, a relay whose network stack does not tell it of
   the refusal waits the 5 s GUEST-15 allows for each. The answer it expects
   is unchanged.
+- The cases for GUEST-4 to GUEST-7 are not applicable to a target that
+  declares `kernel_interface`: its relay's own kernel reads the frame link,
+  and the relay serves that kernel's interface. So GUEST-2's case applies to
+  it, and the DNS cases ask over TCP too (GUEST-12), as on an `ip` link. No
+  requirement changes, and no other target. The suite needs the harness at
+  `conformance/v0.3.0-dev.4`.
 
 ## v0.1.0
 

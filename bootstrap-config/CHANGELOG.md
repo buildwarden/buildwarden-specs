@@ -6,7 +6,7 @@ it will be released as.
 
 ## v0.2.0
 
-- Released with the harness at `conformance/v0.3.0-dev.3`, whose claimant
+- Released with the harness at `conformance/v0.3.0-dev.4`, whose claimant
   sends `upstream_ca_certs` in every claim (`relay-claim` v0.2.0); no
   requirement changes.
 

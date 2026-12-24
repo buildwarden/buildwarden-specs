@@ -227,6 +227,15 @@ token_required = true
 			},
 		},
 		{
+			name: "a qemu relay on frames that serves its kernel's interface",
+			text: strings.Replace(relayQEMU, `link = "ip"`, "link = \"frames\"\nkernel_interface = true", 1),
+			want: Declared{
+				Role: "relay", Launcher: "qemu", Mode: "vm", Link: "frames",
+				BuildLink:        &BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"},
+				NoResolverConfig: true, ClaimToken: true, NoPreClaimAddress: true, KernelInterface: true, FreshInstances: true,
+			},
+		},
+		{
 			name: "an exec relay whose build interface holds no address before the claim",
 			text: `role = "relay"
 os = ["linux"]
@@ -350,6 +359,7 @@ func TestParseErrors(t *testing.T) {
 		{name: "a segment address outside the prefix", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\", guest = \"10.100.0.9\" }\n", wantErr: "relay.segment.guest 10.100.0.9 is not inside prefix 10.100.0.0/30"},
 		{name: "a segment without a guest", text: relayHost + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\" }\n", wantErr: "relay.segment.guest is missing"},
 		{name: "a segment in vm mode", text: relayExternal + "segment = { prefix = \"10.100.0.0/30\", relay = \"10.100.0.1\", guest = \"10.100.0.2\" }\n", wantErr: `relay.segment is a host-mode relay's, and this relay's mode is "vm"`},
+		{name: "kernel_interface on an ip link", text: strings.Replace(relayQEMU, `link = "ip"`, "link = \"ip\"\nkernel_interface = true", 1), wantErr: `relay.kernel_interface = true is for a relay on a "frames" link whose own kernel reads the frames, and this relay's relay.link is "ip"`},
 		{name: "pre_claim_address in host mode", text: relayHost + "pre_claim_address = false\n", wantErr: `relay.pre_claim_address is a vm-mode relay's, and this relay's mode is "host"`},
 		{name: "pre_claim_address with no build_link", text: strings.Replace(relayExternal, `build_link = { prefix = "192.0.2.0/30", relay = "192.0.2.1", guest = "192.0.2.2" }`, "address_by_launcher = true\npre_claim_address = false", 1), wantErr: "relay.pre_claim_address = false is for a relay on an \"ip\" link with a build_link"},
 		{name: "a qemu relay without [qemu]", text: relayQEMU[:strings.Index(relayQEMU, "[qemu]")] + relayQEMU[strings.Index(relayQEMU, "[relay]"):], wantErr: `launcher "qemu" needs the table [qemu]`},

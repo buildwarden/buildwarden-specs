@@ -6,7 +6,7 @@ it will be released as.
 
 ## v0.2.0
 
-- Released with the harness at `conformance/v0.3.0-dev.3`, whose launchers
+- Released with the harness at `conformance/v0.3.0-dev.4`, whose launchers
   import its network stack; no requirement changes.
 
 ## v0.1.0

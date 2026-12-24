@@ -52,6 +52,7 @@
 //	no_resolver_config = true                        optional: it reads no resolver configuration
 //	token_required = true                            optional, exec and oci: it cannot start without {token}
 //	pre_claim_address = false                        optional, vm mode: its build interface holds no address before the claim
+//	kernel_interface = true                          optional, on a frames link: it serves an interface of its own kernel
 //
 //	[collector]                                      role "collector"
 //	attachment = "claims" | "listens"
@@ -105,6 +106,16 @@
 // expected to be refused. Its default, true, is the address the sandbox
 // puts on an exec or oci relay's build interface. It is given for an "ip"
 // link, or by a qemu relay on either.
+//
+// kernel_interface = true declares that a relay on a frames link does not
+// read the link's frames itself: they reach a network card of its own
+// kernel, Linux's in a VM image, and the relay serves that kernel's
+// interface. The requirements on a relay that reads the frames
+// (relay-guest-api GUEST-4 to GUEST-7) are then not ones it has, and their
+// cases are not applicable, and those on a relay on a kernel interface
+// (GUEST-2, and DNS over TCP, GUEST-12) are: their cases run as on an "ip"
+// link. Every other case runs as on any frames link. It is an error on an
+// "ip" link, which is a kernel interface already. Its default is false.
 //
 // A relay target whose launcher is exec or oci is started in the Linux
 // sandbox (package sandbox), or on darwin, an exec relay on a frames link
@@ -271,6 +282,11 @@ type Relay struct {
 	// relay's build interface holds no address before the claim
 	// (relay-claim CLAIM-38). Absent, it is true.
 	PreClaimAddress *bool `toml:"pre_claim_address"`
+	// KernelInterface declares that the relay serves an interface of its
+	// own kernel although its build link is a frames link: that kernel
+	// reads the frames, not the relay (relay-guest-api GUEST-2, and not
+	// GUEST-4 to GUEST-7).
+	KernelInterface bool `toml:"kernel_interface"`
 }
 
 // HasPreClaimAddress is what pre_claim_address declares, true when it is
@@ -469,6 +485,9 @@ func (f File) checkRelay() error {
 		case (r.Link != "ip" && f.Launcher != "qemu") || r.BuildLink == nil:
 			return errors.New("relay.pre_claim_address = false is for a relay on an \"ip\" link with a build_link, the build interface that a claim with one addresses")
 		}
+	}
+	if r.KernelInterface && r.Link != "frames" {
+		return fmt.Errorf("relay.kernel_interface = true is for a relay on a \"frames\" link whose own kernel reads the frames, and this relay's relay.link is %q", r.Link)
 	}
 	if r.Segment != nil {
 		if r.Mode != "host" {

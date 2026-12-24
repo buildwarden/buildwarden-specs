@@ -50,8 +50,10 @@ func linkInPrivate(d target.Declared) string {
 // watchBuildSide listens on port 80 of the build_link's guest address on a
 // kernel interface, where a relay that dialed the build link would reach
 // the build environment, and reports whether anything connected. On a
-// frame link the relay's upstream dials leave by its upstream, never the
-// link, so there is nothing to watch.
+// frame link there is nothing to watch: the upstream dials of a relay that
+// reads the link itself leave by its upstream, and where its own kernel reads
+// it (kernel_interface) nothing listens at the guest address, so that a dial
+// there fails and pairedRefused's origin shows it.
 func watchBuildSide(r *relayRun) func() bool {
 	if r.d.Link != buildenv.IP {
 		return func() bool { return false }
