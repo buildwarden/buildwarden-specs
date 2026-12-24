@@ -18,8 +18,8 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
-// guests is where the qemu launcher's VMs have their links: the Linux
-// sandbox, or on darwin, which has none, the harness's own process
+// guests is where the VMs of the qemu and vz launchers have their links: the
+// Linux sandbox, or on darwin, which has none, the harness's own process
 // (hostGuests).
 type guests interface {
 	// Harness is the harness's network: its claim side and its upstream.
@@ -36,9 +36,9 @@ type guests interface {
 type guestLinks interface {
 	Claim() netip.AddrPort
 	Upstream() (relay, harness netip.Prefix)
-	// Build makes the links. A VM's qemu is started by Start, so pid is 0.
+	// Build makes the links. A VM's program is started by Start, so pid is 0.
 	Build(pid int) error
-	// GuestNICs are what the VM's qemu inherits, one file for each NIC in
+	// GuestNICs are what the VM's program inherits, one file for each NIC in
 	// the order of sandbox.GuestMACs.
 	GuestNICs() []*os.File
 	Start(cmd *exec.Cmd) error
@@ -46,7 +46,7 @@ type guestLinks interface {
 	Close() error
 }
 
-// newGuests is where the VMs of the qemu relay f have their links on this
+// newGuests is where the VMs of the relay f have their links on this
 // host.
 func newGuests(f target.File) (guests, error) {
 	if hostOS == "darwin" {
@@ -146,7 +146,7 @@ func (l *hostLinks) Build(int) error {
 	return nil
 }
 
-// nic makes a frame pair, keeps the VM's end for its qemu, and returns the
+// nic makes a frame pair, keeps the VM's end for its program, and returns the
 // other.
 func (l *hostLinks) nic() (net.Conn, error) {
 	vm, harness, err := framePair()

@@ -9,7 +9,7 @@
 //
 //	role     = "relay" | "collector" | "release"     required
 //	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on (not for a release)
-//	launcher = "exec" | "oci" | "qemu" | "external"  required (not for a release)
+//	launcher = "exec" | "oci" | "qemu" | "vz" | "external"  required (not for a release)
 //
 //	[exec]                                           launcher "exec": a program
 //	argv     = ["path", "--flag", "{placeholder}", ["--opt", "{script}"]]
@@ -31,6 +31,14 @@
 //	memory_mib = 256                                 the guest's memory
 //	append     = "console=ttyS0 key={token} ..."     the kernel command line
 //	ready      = "regular expression"                a console line that says the relay started
+//
+//	[vz]                                             launcher "vz": a relay's VM image, booted by Apple's framework
+//	runner     = "path/vzrun"                        the harness's vzrun, built and signed
+//	kernel     = "path/vmlinuz"                      these as [qemu]'s
+//	initrd     = "path/initramfs"
+//	memory_mib = 512
+//	append     = "console=hvc0 key={token} ..."
+//	ready      = "regular expression"
 //
 //	[external]                                       launcher "external": already running
 //	claim    = "host:port"                           a relay: its claim endpoint, or
@@ -100,12 +108,22 @@
 // configuration, and pre_claim_address = false, since the harness cannot
 // address a guest's interface.
 //
+// A vz target is the same image, a Linux kernel's, on Apple's Virtualization
+// framework: its os is ["darwin"] alone, its link "frames", both NICs being
+// sockets, and it declares kernel_interface = true, since what the framework
+// boots here is a Linux image. Every key of [vz] is required, with no
+// default. runner is the program built from the harness's vzrun directory,
+// signed with its entitlement; it is found as binary is, and it, not the
+// file, is what gives the VM its one CPU, its entropy device and its serial
+// console (hvc0). The other keys are [qemu]'s of the same name, with its
+// placeholders, and the relay declares what a qemu one does.
+//
 // pre_claim_address = false declares that a vm-mode relay's build
 // interface holds no address before the claim (relay-claim CLAIM-38): the
 // sandbox puts none on it, and a claim without a build_link is then
 // expected to be refused. Its default, true, is the address the sandbox
 // puts on an exec or oci relay's build interface. It is given for an "ip"
-// link, or by a qemu relay on either.
+// link, or by a qemu relay on either, or by a vz relay.
 //
 // kernel_interface = true declares that a relay on a frames link does not
 // read the link's frames itself: they reach a network card of its own
@@ -156,7 +174,7 @@ import (
 // it does.
 var (
 	Roles       = []string{"relay", "collector", "release"}
-	Launchers   = []string{"exec", "oci", "qemu", "external"}
+	Launchers   = []string{"exec", "oci", "qemu", "vz", "external"}
 	OSes        = []string{"linux", "darwin", "windows"}
 	Modes       = []string{"host", "vm", "container"}
 	Links       = []string{"frames", "ip"}
@@ -176,6 +194,7 @@ type File struct {
 	Exec     *Exec     `toml:"exec"`
 	OCI      *OCI      `toml:"oci"`
 	QEMU     *QEMU     `toml:"qemu"`
+	VZ       *VZ       `toml:"vz"`
 	External *External `toml:"external"`
 
 	Relay     *Relay     `toml:"relay"`
@@ -223,11 +242,24 @@ type QEMU struct {
 	InitrdAddr *int64 `toml:"initrd_addr"`
 	MemoryMiB  int    `toml:"memory_mib"`
 	// Append is the kernel command line, with the placeholders of
-	// qemuPlaceholders.
+	// guestPlaceholders.
 	Append string `toml:"append"`
 	// Ready is a regular expression that a line of the serial console
 	// matches once the relay serves its claim endpoint.
 	Ready string `toml:"ready"`
+}
+
+// VZ is the vz launcher's table: a relay's VM image, a Linux kernel and an
+// initramfs, booted by the harness's runner (vzrun) under Apple's
+// Virtualization framework. Every key is required, and each but Runner is
+// QEMU's of the same name.
+type VZ struct {
+	Runner    string `toml:"runner"`
+	Kernel    string `toml:"kernel"`
+	Initrd    string `toml:"initrd"`
+	MemoryMiB int    `toml:"memory_mib"`
+	Append    string `toml:"append"`
+	Ready     string `toml:"ready"`
 }
 
 // External is the external launcher's table: a component that is already
@@ -409,7 +441,7 @@ func (f File) check() error {
 	if err := oneOf("launcher", f.Launcher, Launchers); err != nil {
 		return err
 	}
-	tables := map[string]bool{"exec": f.Exec != nil, "oci": f.OCI != nil, "qemu": f.QEMU != nil, "external": f.External != nil}
+	tables := map[string]bool{"exec": f.Exec != nil, "oci": f.OCI != nil, "qemu": f.QEMU != nil, "vz": f.VZ != nil, "external": f.External != nil}
 	for _, l := range Launchers {
 		switch {
 		case l == f.Launcher && !tables[l]:
@@ -438,7 +470,7 @@ func (f File) checkRelease() error {
 	switch {
 	case len(f.OS) > 0:
 		return errors.New("a release target has no os: it is files, and the harness starts its binary for this host itself")
-	case f.Launcher != "" || f.Exec != nil || f.OCI != nil || f.QEMU != nil || f.External != nil:
+	case f.Launcher != "" || f.Exec != nil || f.OCI != nil || f.QEMU != nil || f.VZ != nil || f.External != nil:
 		return errors.New("a release target has no launcher and no launcher's table: the harness starts the release's binary on its launch interface itself")
 	case f.Relay != nil || f.Collector != nil:
 		return errors.New("the tables [relay] and [collector] are for a running component, and this target's role is release")
@@ -480,9 +512,9 @@ func (f File) checkRelay() error {
 		switch {
 		case r.Mode != "vm":
 			return fmt.Errorf("relay.pre_claim_address is a vm-mode relay's, and this relay's mode is %q", r.Mode)
-		// A qemu relay's build link is its guest's NIC on either kind of
-		// link, and the harness addresses it on neither.
-		case (r.Link != "ip" && f.Launcher != "qemu") || r.BuildLink == nil:
+		// A qemu or vz relay's build link is its guest's NIC on either kind
+		// of link, and the harness addresses it on neither.
+		case (r.Link != "ip" && f.Launcher != "qemu" && f.Launcher != "vz") || r.BuildLink == nil:
 			return errors.New("relay.pre_claim_address = false is for a relay on an \"ip\" link with a build_link, the build interface that a claim with one addresses")
 		}
 	}
@@ -513,6 +545,8 @@ func (f File) checkRelay() error {
 		return f.checkRelayStart(f.OCI.Args, f.OCI.Env)
 	case "qemu":
 		return f.checkQEMU()
+	case "vz":
+		return f.checkVZ()
 	}
 	if r.TokenRequired {
 		return errors.New("relay.token_required is for a relay the harness starts, with {token} in its command line or env; an external relay's token is external.token")
@@ -575,20 +609,15 @@ func (f File) checkRelayStart(argv Argv, env map[string]string) error {
 	return nil
 }
 
-// checkQEMU checks a qemu relay: its table, every key given, and what its
-// [relay] must declare of a guest the harness boots.
+// checkQEMU checks a qemu relay: its table and what its [relay] must
+// declare.
 func (f File) checkQEMU() error {
-	q, r := f.QEMU, f.Relay
-	for _, k := range []struct{ key, v string }{
+	q := f.QEMU
+	if err := required("qemu", q.MemoryMiB, [][2]string{
 		{"binary", q.Binary}, {"machine", q.Machine}, {"kernel", q.Kernel},
 		{"initrd", q.Initrd}, {"append", q.Append}, {"ready", q.Ready},
-	} {
-		if k.v == "" {
-			return fmt.Errorf("qemu.%s is missing; every key of [qemu] is required, with no default", k.key)
-		}
-	}
-	if q.MemoryMiB <= 0 {
-		return errors.New("qemu.memory_mib is missing; every key of [qemu] is required, with no default: the guest's memory in MiB, above 0")
+	}); err != nil {
+		return err
 	}
 	if q.InitrdAddr != nil && *q.InitrdAddr <= 0 {
 		return fmt.Errorf("qemu.initrd_addr %d is not a guest address, which is above 0", *q.InitrdAddr)
@@ -596,26 +625,72 @@ func (f File) checkQEMU() error {
 	if err := checkText("qemu.binary", q.Binary, nil); err != nil {
 		return err
 	}
-	for _, n := range placeholderNames(q.Append) {
-		if n == "claim" || n == "build_if" {
-			return fmt.Errorf("qemu.append holds {%s}, which a qemu relay's init sets itself: the claim endpoint is at {upstream_addr}, port %d, and the build interface is the guest's first NIC", n, 8301)
-		}
-	}
-	if err := checkText("qemu.append", q.Append, qemuPlaceholders); err != nil {
+	return f.checkGuest("qemu", q.Append, q.Ready)
+}
+
+// checkVZ checks a vz relay: its table, the one host and link it can be on,
+// and what its [relay] must declare.
+func (f File) checkVZ() error {
+	z := f.VZ
+	if err := required("vz", z.MemoryMiB, [][2]string{
+		{"runner", z.Runner}, {"kernel", z.Kernel}, {"initrd", z.Initrd},
+		{"append", z.Append}, {"ready", z.Ready},
+	}); err != nil {
 		return err
 	}
-	if _, err := regexp.Compile(q.Ready); err != nil {
-		return fmt.Errorf("qemu.ready %q is not a regular expression: %w", q.Ready, err)
+	if err := checkText("vz.runner", z.Runner, nil); err != nil {
+		return err
+	}
+	switch {
+	case !slices.Equal(f.OS, []string{"darwin"}):
+		return fmt.Errorf("a vz relay's os is [\"darwin\"] alone, the one system that has Apple's Virtualization framework, and this target's is %q", f.OS)
+	case f.Relay.Link != "frames":
+		return fmt.Errorf("a vz relay's relay.link is \"frames\", its guest's NICs being sockets, and this relay's is %q", f.Relay.Link)
+	case !f.Relay.KernelInterface:
+		return errors.New("a vz relay declares relay.kernel_interface = true: its image is a Linux one, whose kernel reads the frames")
+	}
+	return f.checkGuest("vz", z.Append, z.Ready)
+}
+
+// required is an error for the first of a guest launcher's keys, each a name
+// and its value, or its memory_mib, that the table does not give.
+func required(table string, memoryMiB int, keys [][2]string) error {
+	for _, k := range keys {
+		if k[1] == "" {
+			return fmt.Errorf("%s.%s is missing; every key of [%s] is required, with no default", table, k[0], table)
+		}
+	}
+	if memoryMiB <= 0 {
+		return fmt.Errorf("%s.memory_mib is missing; every key of [%s] is required, with no default: the guest's memory in MiB, above 0", table, table)
+	}
+	return nil
+}
+
+// checkGuest checks what the launchers of a guest, qemu and vz, have in
+// common: its kernel command line and ready pattern, the table's append and
+// ready, and what its [relay] must declare of a guest the harness boots.
+func (f File) checkGuest(launcher, appendLine, ready string) error {
+	r := f.Relay
+	for _, n := range placeholderNames(appendLine) {
+		if n == "claim" || n == "build_if" {
+			return fmt.Errorf("%s.append holds {%s}, which a %s relay's init sets itself: the claim endpoint is at {upstream_addr}, port %d, and the build interface is the guest's first NIC", launcher, n, launcher, 8301)
+		}
+	}
+	if err := checkText(launcher+".append", appendLine, guestPlaceholders); err != nil {
+		return err
+	}
+	if _, err := regexp.Compile(ready); err != nil {
+		return fmt.Errorf("%s.ready %q is not a regular expression: %w", launcher, ready, err)
 	}
 	switch {
 	case r.BuildLink == nil:
-		return errors.New("a qemu relay needs relay.build_link: the harness cannot assign a guest's address, so address_by_launcher is not one it can have")
+		return fmt.Errorf("a %s relay needs relay.build_link: the harness cannot assign a guest's address, so address_by_launcher is not one it can have", launcher)
 	case r.HasPreClaimAddress():
-		return errors.New("a qemu relay declares relay.pre_claim_address = false: the harness cannot put an address on a guest's interface")
+		return fmt.Errorf("a %s relay declares relay.pre_claim_address = false: the harness cannot put an address on a guest's interface", launcher)
 	case !r.NoResolverConfig:
-		return errors.New("a qemu relay declares relay.no_resolver_config = true: the harness gives a guest no resolver configuration")
-	case r.TokenRequired && !slices.Contains(placeholderNames(q.Append), "token"):
-		return errors.New("relay.token_required is declared, and qemu.append holds no {token} to give the relay its claim token")
+		return fmt.Errorf("a %s relay declares relay.no_resolver_config = true: the harness gives a guest no resolver configuration", launcher)
+	case r.TokenRequired && !slices.Contains(placeholderNames(appendLine), "token"):
+		return fmt.Errorf("relay.token_required is declared, and %s.append holds no {token} to give the relay its claim token", launcher)
 	}
 	return nil
 }

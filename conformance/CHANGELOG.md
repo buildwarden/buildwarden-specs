@@ -48,6 +48,16 @@ line of `go.work` to it.
   address at any port: neither an alias of `lo0` nor a `pf` rule is needed.
   On an `ip` link it is an error: `<file>: on darwin the qemu launcher starts
   a relay on a frames link only`.
+- The `vz` launcher boots a relay's Linux VM image on darwin, unprivileged,
+  under Apple's Virtualization framework, on the links the `qemu` launcher
+  gives one there. Its table is `[vz]`: `runner`, `kernel`, `initrd`,
+  `memory_mib`, `append` and `ready`, each required, with no default, the
+  last five as `[qemu]`'s. The target's `os` is `["darwin"]` alone, its link
+  `frames`, and it declares `kernel_interface = true`, besides what a `qemu`
+  relay declares; anything else is an error. The runner is
+  `conformance/vzrun`, a Swift program that is built with `swiftc` and signed
+  ad hoc with its entitlements file, from the same version of the harness.
+  Its kernel's console is `hvc0`.
 - `sandbox.Instance.GuestNICs` replaces `Taps`, since a guest's NIC is no
   longer always a tap, and `netstack.New` takes any `io.ReadWriteCloser` that
   carries a frame per read and write.

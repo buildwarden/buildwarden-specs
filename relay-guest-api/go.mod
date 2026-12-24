@@ -3,7 +3,7 @@ module github.com/buildwarden/buildwarden-specs/relay-guest-api
 go 1.26.3
 
 require (
-	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.4
+	github.com/buildwarden/buildwarden-specs/conformance v0.3.0-dev.5
 	github.com/miekg/dns v1.1.73
 )
 

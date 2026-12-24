@@ -66,6 +66,6 @@
 // (Reexec). A sandbox that cannot be
 // built is an error that names what is missing, never a skip. On other
 // operating systems New is an error. On darwin package launch starts an
-// exec or a qemu relay on a frames link as a process of the host instead,
-// and refuses every other relay a launcher starts.
+// exec or a qemu relay on a frames link, or a vz relay, as a process of the
+// host instead, and refuses every other relay a launcher starts.
 package sandbox

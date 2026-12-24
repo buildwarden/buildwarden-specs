@@ -78,6 +78,28 @@ pre_claim_address = false
 no_resolver_config = true
 token_required = true
 `
+	relayVZ = `
+role = "relay"
+os = ["darwin"]
+launcher = "vz"
+
+[vz]
+runner = "bin/vzrun"
+kernel = "appliance/vmlinuz"
+initrd = "appliance/initramfs"
+memory_mib = 512
+append = "console=hvc0 warden.nat_ip={upstream_addr} warden.nat_prefix={upstream_prefix} warden.nat_gw={upstream_gw} warden.claim_token={token}"
+ready = '^relay: listening'
+
+[relay]
+mode = "vm"
+link = "frames"
+kernel_interface = true
+build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }
+pre_claim_address = false
+no_resolver_config = true
+token_required = true
+`
 	releaseDir = `
 role = "release"
 
@@ -236,6 +258,15 @@ token_required = true
 			},
 		},
 		{
+			name: "a vz relay",
+			text: relayVZ,
+			want: Declared{
+				Role: "relay", Launcher: "vz", Mode: "vm", Link: "frames",
+				BuildLink:        &BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"},
+				NoResolverConfig: true, ClaimToken: true, NoPreClaimAddress: true, KernelInterface: true, FreshInstances: true,
+			},
+		},
+		{
 			name: "an exec relay whose build interface holds no address before the claim",
 			text: `role = "relay"
 os = ["linux"]
@@ -338,8 +369,8 @@ func TestParseErrors(t *testing.T) {
 		{name: "no os", text: strings.Replace(collectorDisk, `os = ["linux", "darwin", "windows"]`, "", 1), wantErr: "os is missing"},
 		{name: "an unknown os", text: strings.Replace(collectorDisk, `"darwin"`, `"plan9"`, 1), wantErr: `os "plan9" is not one this harness knows (linux, darwin, windows)`},
 		{name: "an os twice", text: strings.Replace(collectorDisk, `"darwin"`, `"linux"`, 1), wantErr: `os names "linux" twice`},
-		{name: "no launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, "", 1), wantErr: "launcher is missing; it is one of exec, oci, qemu, external"},
-		{name: "an unknown launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, `launcher = "vm-image"`, 1), wantErr: `launcher "vm-image" is not one this harness knows (exec, oci, qemu, external)`},
+		{name: "no launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, "", 1), wantErr: "launcher is missing; it is one of exec, oci, qemu, vz, external"},
+		{name: "an unknown launcher", text: strings.Replace(collectorDisk, `launcher = "exec"`, `launcher = "vm-image"`, 1), wantErr: `launcher "vm-image" is not one this harness knows (exec, oci, qemu, vz, external)`},
 		{name: "a launcher without its table", text: relayHost[:strings.Index(relayHost, "[exec]")] + relayHost[strings.Index(relayHost, "[relay]"):], wantErr: `launcher "exec" needs the table [exec]`},
 		{name: "another launcher's table", text: relayHost + "[oci]\nimage = \"x\"\n", wantErr: `the table [oci] is for launcher "oci", and this target's launcher is "exec"`},
 		{name: "a relay without [relay]", text: relayHost[:strings.Index(relayHost, "[relay]")], wantErr: "a relay target needs the table [relay]"},
@@ -409,6 +440,25 @@ func TestParseErrors(t *testing.T) {
 		{name: "build_if in an external request", text: strings.Replace(relayExternal, `claim = "127.0.0.1:8301"`, `request = ["r", "{build_if}"]`, 1), wantErr: "external.request: {build_if} is not a placeholder here, which takes none"},
 		{name: "token_required without {token}", text: strings.Replace(relayHost, `WARDEN_CLAIM_TOKEN = "{token}"`, `RUST_LOG = "info"`, 1) + "token_required = true\n", wantErr: "relay.token_required is declared, and the command line and env hold no {token}"},
 		{name: "token_required on an external relay", text: relayExternal + "token_required = true\n", wantErr: "relay.token_required is for a relay the harness starts"},
+		{name: "a vz relay without [vz]", text: relayVZ[:strings.Index(relayVZ, "[vz]")] + relayVZ[strings.Index(relayVZ, "[relay]"):], wantErr: `launcher "vz" needs the table [vz]`},
+		{name: "a vz relay without a runner", text: strings.Replace(relayVZ, `runner = "bin/vzrun"`, "", 1), wantErr: "vz.runner is missing; every key of [vz] is required, with no default"},
+		{name: "a vz relay without a kernel", text: strings.Replace(relayVZ, `kernel = "appliance/vmlinuz"`, "", 1), wantErr: "vz.kernel is missing"},
+		{name: "a vz relay without an initrd", text: strings.Replace(relayVZ, `initrd = "appliance/initramfs"`, "", 1), wantErr: "vz.initrd is missing"},
+		{name: "a vz relay without memory", text: strings.Replace(relayVZ, "memory_mib = 512", "", 1), wantErr: "vz.memory_mib is missing"},
+		{name: "a vz relay without a ready pattern", text: strings.Replace(relayVZ, `ready = '^relay: listening'`, "", 1), wantErr: "vz.ready is missing"},
+		{name: "a vz relay with a qemu key", text: strings.Replace(relayVZ, "memory_mib = 512", "memory_mib = 512\nmachine = \"virt\"", 1), wantErr: `key "vz.machine" is not one the target-file format names`},
+		{name: "a vz runner with a placeholder", text: strings.Replace(relayVZ, `"bin/vzrun"`, `"{token}"`, 1), wantErr: "vz.runner: {token} is not a placeholder here, which takes none"},
+		{name: "a vz relay with a bad ready pattern", text: strings.Replace(relayVZ, `'^relay: listening'`, `'(relay'`, 1), wantErr: `vz.ready "(relay" is not a regular expression`},
+		{name: "a vz relay given {claim}", text: strings.Replace(relayVZ, "console=hvc0", "console=hvc0 claim={claim}", 1), wantErr: "vz.append holds {claim}, which a vz relay's init sets itself"},
+		{name: "a vz relay given an unknown placeholder", text: strings.Replace(relayVZ, "console=hvc0", "console={tty}", 1), wantErr: "vz.append: {tty} is not a placeholder here"},
+		{name: "a vz relay on linux too", text: strings.Replace(relayVZ, `os = ["darwin"]`, `os = ["darwin", "linux"]`, 1), wantErr: `a vz relay's os is ["darwin"] alone`},
+		{name: "a vz relay on an ip link", text: strings.Replace(strings.Replace(relayVZ, `link = "frames"`, `link = "ip"`, 1), "kernel_interface = true\n", "", 1), wantErr: `a vz relay's relay.link is "frames"`},
+		{name: "a vz relay that reads the frames itself", text: strings.Replace(relayVZ, "kernel_interface = true\n", "", 1), wantErr: "a vz relay declares relay.kernel_interface = true"},
+		{name: "a vz relay with its address by the launcher", text: strings.Replace(strings.Replace(relayVZ, `build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0.2" }`, "address_by_launcher = true", 1), "pre_claim_address = false\n", "", 1), wantErr: "a vz relay needs relay.build_link"},
+		{name: "a vz relay with a pre-claim address", text: strings.Replace(relayVZ, "pre_claim_address = false\n", "", 1), wantErr: "a vz relay declares relay.pre_claim_address = false"},
+		{name: "a vz relay with a resolver configuration", text: strings.Replace(relayVZ, "no_resolver_config = true\n", "", 1), wantErr: "a vz relay declares relay.no_resolver_config = true"},
+		{name: "a vz relay that requires a token it is not given", text: strings.Replace(relayVZ, " warden.claim_token={token}", "", 1), wantErr: "vz.append holds no {token}"},
+		{name: "a release with [vz]", text: releaseDir + "[vz]\nrunner = \"r\"\n", wantErr: "a release target has no launcher and no launcher's table"},
 		{name: "no attachment", text: strings.Replace(collectorDisk, `attachment = "claims"`, "", 1), wantErr: "collector.attachment is missing; it is one of claims, listens"},
 		{name: "an unknown attachment", text: strings.Replace(collectorDisk, `attachment = "claims"`, `attachment = "dials"`, 1), wantErr: `collector.attachment "dials" is not one this harness knows (claims, listens)`},
 		{name: "a collector that claims, external", text: "role = \"collector\"\nos = [\"linux\"]\nlauncher = \"external\"\n[external]\nurl = \"u\"\n[collector]\nattachment = \"claims\"\n", wantErr: `a collector that claims is started against a claim address, so its launcher is "exec" or "oci"`},

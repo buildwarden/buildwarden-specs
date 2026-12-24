@@ -8,11 +8,12 @@
 // relay as a process and an oci relay as a container of the runtime the file
 // names; the qemu launcher for a relay's VM image, which boots each instance
 // as a VM in the sandbox's relay namespace; on darwin, which has no sandbox,
-// the exec and qemu launchers for a relay on a frames link alone, which
-// start each instance as a process of this host (an exec relay's upstream
-// addresses being aliases of loopback, and a VM's upstream NIC being on the
-// harness's own network stack), any other relay a launcher starts being an
-// error there; the external launcher for a relay; and, for a relay's release,
+// the exec and qemu launchers for a relay on a frames link alone, and the vz
+// launcher, darwin's own, which boots a VM image under Apple's
+// Virtualization framework, each of which starts an instance as a process of
+// this host (an exec relay's upstream addresses being aliases of loopback,
+// and a VM's upstream NIC being on the harness's own network stack), any
+// other relay a launcher starts being an error there; the external launcher for a relay; and, for a relay's release,
 // which is files and not a running component, an attachment that reads its
 // source and starts its binary for this host in the sandbox. A collector by
 // oci and a
@@ -69,6 +70,8 @@ func Attach(f target.File) (attach.Attachment, error) {
 		return onDarwin(f, interfaceAddrs, probeRedirect)
 	case f.Launcher == "qemu":
 		return newQEMURelay(f)
+	case f.Launcher == "vz":
+		return newVZRelay(f)
 	case f.Role == "relay" && f.Launcher != "external":
 		return newSandboxRelay(f)
 	case f.Launcher == "oci":
