@@ -330,5 +330,11 @@ var bootWithoutATokenPowersOff = runner.Case{
 		if run.Exit != "exit status 0" || bytes.Contains(run.Console, []byte("Kernel panic")) {
 			t.Errorf("booted with no warden.claim_token, the machine ended other than by powering off (%s)\nthe console:\n%s", run.Exit, run.Console)
 		}
+		// The document gives the image no words to say why in, so any that
+		// name the token will do. Nothing but the image can have written it:
+		// this command line does not hold the word for the kernel to repeat.
+		if !bytes.Contains(bytes.ToLower(run.Console), []byte("token")) {
+			t.Errorf("booted with no warden.claim_token, the image did not say on the console that the claim token is why it stopped\nthe console:\n%s", run.Console)
+		}
 	},
 }

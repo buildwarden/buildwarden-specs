@@ -367,6 +367,7 @@ func TestBoots(t *testing.T) {
 		{"answered first", func(b *booted) { b.run = off; b.run.Answered = true }, bootWithoutATokenPowersOff, "accepted a connection"},
 		{"a kernel panic", func(b *booted) { b.run = off; b.run.Console = []byte("Kernel panic - not syncing") }, bootWithoutATokenPowersOff, "other than by powering off"},
 		{"a machine that was never made", func(b *booted) { b.run = off; b.run.Exit = "exit status 1" }, bootWithoutATokenPowersOff, "other than by powering off"},
+		{"powered off without saying why", func(b *booted) { b.run = off; b.run.Console = []byte("reboot: Power down\n") }, bootWithoutATokenPowersOff, "did not say on the console"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var asked attach.VM
