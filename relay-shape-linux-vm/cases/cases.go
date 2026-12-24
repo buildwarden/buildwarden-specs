@@ -243,7 +243,7 @@ var buildLink = target.BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", G
 
 // The command lines of the boots, in the document's words. They have no
 // panic=: a kernel that panics then stays where it is, so a machine that ends
-// by itself was powered off.
+// by itself was powered off or reset.
 const (
 	withoutToken = "console={console} quiet warden.net=static warden.nat_ip={upstream_addr} warden.nat_prefix={upstream_prefix} warden.nat_gw={upstream_gw}"
 	withToken    = withoutToken + " warden.claim_token={token}"
@@ -326,8 +326,11 @@ var bootWithoutATokenPowersOff = runner.Case{
 			t.Errorf("booted with no warden.claim_token, the image accepted a connection at its claim endpoint\nthe console:\n%s", run.Console)
 		}
 		// The program that runs the machine ends with 0 when the guest powers
-		// it off, and otherwise when it could not run it at all.
-		if run.Exit != "exit status 0" || bytes.Contains(run.Console, []byte("Kernel panic")) {
+		// it off or resets it, and otherwise when it could not run it at all.
+		// The kernel says which on its last line: this one is Linux's own, in
+		// kernel/reboot.c, at a level that quiet does not hide, so it asks
+		// nothing of the image's words.
+		if run.Exit != "exit status 0" || !bytes.Contains(run.Console, []byte("reboot: Power down")) {
 			t.Errorf("booted with no warden.claim_token, the machine ended other than by powering off (%s)\nthe console:\n%s", run.Exit, run.Console)
 		}
 		// The document gives the image no words to say why in, so any that
