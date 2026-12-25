@@ -9,6 +9,7 @@ use (
 	./relay-claim
 	./relay-guest-api
 	./relay-release-forms
+	./relay-shape-hyperv-vm
 	./relay-shape-linux-vm
 )
 
