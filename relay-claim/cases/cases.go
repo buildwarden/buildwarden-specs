@@ -50,6 +50,7 @@ var Cases = slices.Concat([]runner.Case{
 	upstreamDNSInvalid,
 	upstreamAllowInvalid,
 	upstreamAllowTaken,
+	trailingInvalid,
 	claimLimit,
 	collectorUnreachable,
 	collectorHTTPS,
@@ -76,4 +77,4 @@ var Cases = slices.Concat([]runner.Case{
 	// The claimant.
 	claimantRequests,
 	claimantRetries,
-}, collectorToken(), captureModes(), upstreamRoots(), environmentLanded(), resolverFailover(), collectorAtURL())
+}, collectorToken(), captureModes(), trailingTaken(), upstreamRoots(), environmentLanded(), resolverFailover(), collectorAtURL())

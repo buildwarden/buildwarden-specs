@@ -6,6 +6,14 @@ it will be released as.
 
 ## v0.2.0
 
+- CLAIM-57 is new: the optional field `trailing_download_timeout_seconds`,
+  how long the relay waits when the build completes for the exchanges still
+  in progress (`relay-guest-api` GUEST-61): 0, as when absent, not at all; a
+  positive integer, at most that many seconds; -1, until every one has ended.
+  Any other value is refused `400 invalid claim: `. The Go relay knows no
+  such field (Known divergences, N41). New cases: a claim with each kind of
+  value that is taken, and one for each that is refused. The suite needs the
+  harness at `conformance/v0.3.0-dev.8`.
 - CLAIM-39 is amended: a host-mode relay claimed without a `build_link`
   builds its link on the segment it was started with, where it was
   started with one, and refuses the claim with `400` and a body that starts
