@@ -2,8 +2,10 @@ package launch
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
 	"github.com/buildwarden/buildwarden-specs/conformance/release"
+	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
@@ -63,6 +66,88 @@ func TestReleaseDeclares(t *testing.T) {
 				t.Error(err)
 			}
 		}
+	}
+}
+
+// TestReleaseStartsBinary: a release's binary serves its claim endpoint on
+// loopback, requiring its token, and refuses a start without any one value,
+// both alike whether the attachment is sandboxed or not: the sandbox is for
+// the boot of a release's image alone. The fixture's binary is a relay
+// started in container mode only, so a start in another mode would fail here.
+func TestReleaseStartsBinary(t *testing.T) {
+	t.Cleanup(fixture.Cleanup)
+	dir := t.TempDir()
+	if err := fixture.Write(t.Context(), dir, fixture.None); err != nil {
+		t.Fatal(err)
+	}
+	for _, sandboxed := range []bool{false, true} {
+		r, err := NewRelease("r", dir, dir, sandboxed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := r.Declared().Binary
+		if name != fixture.BinaryName() {
+			t.Fatalf("sandboxed %v: the release declares the binary %q, want %q", sandboxed, name, fixture.BinaryName())
+		}
+		in, n, err := r.StartBinary(t.Context(), name)
+		if err != nil {
+			t.Fatalf("StartBinary, sandboxed %v: %v", sandboxed, err)
+		}
+		ep := in.Claim()
+		if ap, err := netip.ParseAddrPort(ep.Address); err != nil || !ap.Addr().IsLoopback() {
+			t.Errorf("sandboxed %v: the claim endpoint is at %q, want an address of loopback", sandboxed, ep.Address)
+		}
+		if !strings.Contains(string(in.Log()), "container mode") {
+			t.Errorf("sandboxed %v: the binary was not started in container mode: %s", sandboxed, in.Log())
+		}
+		c := &http.Client{Transport: &http.Transport{DialContext: n.Dial}}
+		resp, err := c.Post("http://"+ep.Address+"/v1/claim", "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatalf("sandboxed %v: %v", sandboxed, err)
+		}
+		_ = resp.Body.Close()
+		if ep.Token == "" || resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("sandboxed %v: token %q, a claim without it answered %s, want 401", sandboxed, ep.Token, resp.Status)
+		}
+		if _, err := in.Frames(); !errors.Is(err, attach.ErrNoFrames) {
+			t.Errorf("sandboxed %v: Frames: %v, want ErrNoFrames", sandboxed, err)
+		}
+		if err := in.Stop(); err != nil {
+			t.Errorf("Stop, sandboxed %v: %v", sandboxed, err)
+		}
+		for _, omit := range attach.Omissions {
+			status, stderr, err := r.RunBinary(t.Context(), name, omit)
+			// The refusal names the value, so it is of that omission and not
+			// of another fault in how the harness starts the binary.
+			if named := strings.Contains(strings.ToLower(string(stderr)), omit); err != nil || status == 0 || !named {
+				t.Errorf("RunBinary without %s, sandboxed %v: status %d, %v: %s", omit, sandboxed, status, err, stderr)
+			}
+		}
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// TestReleaseDeclaresContainerBinary: the launch cases apply by the mode
+// container alone, so a release whose binary for this host lists another mode
+// declares no binary to start.
+func TestReleaseDeclaresContainerBinary(t *testing.T) {
+	for _, tt := range []struct{ modes, want string }{
+		{`"container", "vm"`, "b"},
+		{`"vm"`, ""},
+		{`"host"`, ""},
+	} {
+		dir := releaseDir(t, `{"manifest_version": 1, "relay": "r", "version": "0.0.0", "specs": [], "binaries": [{"os": "`+
+			runtime.GOOS+`", "arch": "`+runtime.GOARCH+`", "modes": [`+tt.modes+`], "file": {"name": "b", "size": 0, "sha256": ""}}]}`)
+		r, err := NewRelease("r", dir, dir, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := r.Declared(); d.Binary != tt.want || d.ManifestUnread {
+			t.Errorf("modes [%s]: the binary %q, unread %v, want %q", tt.modes, d.Binary, d.ManifestUnread, tt.want)
+		}
+		_ = r.Close()
 	}
 }
 

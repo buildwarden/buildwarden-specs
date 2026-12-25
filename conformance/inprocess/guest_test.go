@@ -22,7 +22,6 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/collector"
 	"github.com/buildwarden/buildwarden-specs/conformance/netstack"
 	"github.com/buildwarden/buildwarden-specs/conformance/relay"
-	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/upstream"
 )
 
@@ -661,34 +660,5 @@ func TestStopClosesBuildSide(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestFixtureHasNoSegment holds the fixture release's binary to FORM-28: it
-// is started in host mode with no segment, so it refuses a claim without a
-// build_link (relay-claim CLAIM-39).
-func TestFixtureHasNoSegment(t *testing.T) {
-	t.Parallel()
-	ctx := testCtx(t)
-	r, err := Release(fixture.None)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	if !r.Declared().Launches {
-		t.Skip("this host cannot start a release's binary")
-	}
-	in, n, err := r.StartHost(ctx, fixture.BinaryName())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Stop()
-	cl := claimant.Claimant{Net: n, Endpoint: in.Claim()}
-	rep, err := cl.Claim(ctx, claimant.Config{CollectorURL: "http://192.0.2.10", UpstreamDNS: []string{"192.0.2.53"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rep.Status != 400 || !strings.HasPrefix(string(rep.Body), "claim refused: build_link") {
-		t.Errorf("answered %d %q, want 400 claim refused: build_link ...", rep.Status, rep.Body)
 	}
 }

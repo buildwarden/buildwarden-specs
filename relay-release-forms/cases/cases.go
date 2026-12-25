@@ -5,7 +5,7 @@
 // The suite checks a release, as any operator may run it against their own
 // build or anyone's: its manifest against the schema, each file against its
 // own manifest, each binary against the platform its entry names, a
-// host-mode start of the binary for the harness's own platform on the
+// container-mode start of the binary for the harness's own platform on the
 // launch interface, and the binary's refusal to start without each value
 // the interface requires. It is not a check a launcher makes, and it holds
 // no producer's digest, key or name: what it compares a file with is the
@@ -38,7 +38,7 @@ var Cases = []runner.Case{
 	manifestValid,
 	filesAsStated,
 	binariesOfTheirPlatforms,
-	hostStart,
+	start,
 	refusesWithoutValues,
 }
 
@@ -167,26 +167,25 @@ var binariesOfTheirPlatforms = runner.Case{
 
 // launches is the Applies of the cases that start the release's binary.
 func launches(d target.Declared) string {
-	switch {
-	case !d.Launches:
-		return "this harness starts a release's binary in the Linux sandbox, and this host is " + runtime.GOOS
-	case d.HostBinary == "":
-		return "the release's manifest names no binary of this host's platform, " + runtime.GOOS + "/" + runtime.GOARCH + ", with the mode host"
+	if d.Binary == "" {
+		return "the release's manifest names no binary of this host's platform, " + runtime.GOOS + "/" + runtime.GOARCH + ", with the mode container"
 	}
 	return ""
 }
 
-var hostStart = runner.Case{
-	Name:    "host-start",
+// start starts the binary in container mode on loopback and never claims it,
+// so it needs neither the sandbox nor a privilege (attach.Release).
+var start = runner.Case{
+	Name:    "start",
 	Cites:   []string{"FORM-28", "FORM-30"},
 	Role:    role,
 	Applies: launches,
 	Run: func(t *runner.T) {
 		r := t.Release()
-		name := t.Declared().HostBinary
-		in, n, err := r.StartHost(t.Context(), name)
+		name := t.Declared().Binary
+		in, n, err := r.StartBinary(t.Context(), name)
 		if err != nil {
-			t.Fatalf("starting the binary %s in host mode on the launch interface (FORM-28, FORM-30): %v", name, err)
+			t.Fatalf("starting the binary %s in container mode on the launch interface (FORM-28, FORM-30): %v", name, err)
 		}
 		t.Cleanup(func() {
 			if err := in.Stop(); err != nil {
@@ -232,7 +231,7 @@ var refusesWithoutValues = runner.Case{
 	Applies: launches,
 	Run: func(t *runner.T) {
 		r := t.Release()
-		name := t.Declared().HostBinary
+		name := t.Declared().Binary
 		// Each start is its own process, so they run at once: a binary that
 		// does not refuse is given RefuseLimit to exit, each.
 		var wg sync.WaitGroup
@@ -247,20 +246,20 @@ var refusesWithoutValues = runner.Case{
 	},
 }
 
-// refuses checks that the binary name, started in host mode without the
+// refuses checks that the binary name, started in container mode without the
 // value omit names, refuses to start (FORM-29).
 func refuses(t *runner.T, r attach.Release, name, omit string) {
 	what := "--" + omit
 	if omit == "token" {
 		what = "WARDEN_CLAIM_TOKEN"
 	}
-	status, stderr, err := r.RunHost(t.Context(), name, omit)
+	status, stderr, err := r.RunBinary(t.Context(), name, omit)
 	switch {
 	case err != nil:
-		t.Errorf("started in host mode without %s, the binary did not refuse (FORM-29): %v\nits output:\n%s", what, err, stderr)
+		t.Errorf("started in container mode without %s, the binary did not refuse (FORM-29): %v\nits output:\n%s", what, err, stderr)
 	case status == 0:
-		t.Errorf("started in host mode without %s, the binary exited with status 0 (FORM-29)\nits output:\n%s", what, stderr)
+		t.Errorf("started in container mode without %s, the binary exited with status 0 (FORM-29)\nits output:\n%s", what, stderr)
 	case len(bytes.TrimSpace(stderr)) == 0:
-		t.Errorf("started in host mode without %s, the binary exited with status %d and said nothing on its standard error (FORM-29)", what, status)
+		t.Errorf("started in container mode without %s, the binary exited with status %d and said nothing on its standard error (FORM-29)", what, status)
 	}
 }

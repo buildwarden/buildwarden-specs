@@ -17,10 +17,9 @@
 // and a VM's upstream NIC being on the harness's own network stack), any
 // other relay a launcher starts being an error there; the external launcher for a relay; and, for a relay's release,
 // which is files and not a running component, an attachment that reads its
-// source and, in the sandbox, starts its binary for this host and boots a VM
-// of its files as the qemu launcher would. A collector by
-// oci and a
-// collector that listens are not built yet: the format names them so that it
+// source, starts its binary for this host as a process of it and, in the
+// sandbox, boots a VM of its files as the qemu launcher would. A collector by
+// oci and a collector that listens are not built yet: the format names them so that it
 // does not assume a collector is started as a process or is its own
 // claimant. A target that needs one of them is an error that says so, never
 // a skip.
