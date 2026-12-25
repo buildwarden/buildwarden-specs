@@ -128,13 +128,15 @@ These hold in every specification directory.
   role `release`, is files and not a running component: its file has no
   `os`, no launcher and no launcher's table, only `[release]`, whose `source`
   is the release's base location or its manifest, an `https` URL or a path;
-  the harness starts the release's binary for its own host itself, in the
-  Linux sandbox, on the binary's launch interface, boots a VM of a
-  shape's files there as a `qemu` relay's, which needs what that one does:
-  root, and qemu for the host's architecture, and starts a container of a
-  shape's image there as an `oci` relay's, with docker and root: it hands
-  docker the image's OCI layout alone, under a name of its own, and removes
-  the image and the container after. It names no
+  the harness starts the release's binary for its own host itself, in
+  container mode on the binary's launch interface, as a process of the host
+  with the harness's own privileges, on loopback, and never claims it; it
+  boots a VM of a shape's files in the Linux sandbox as a `qemu` relay's,
+  which needs what that one does: root, and qemu for the host's
+  architecture; and it starts a container of a shape's image there as an
+  `oci` relay's, with docker and root: it hands docker the image's OCI
+  layout alone, under a name of its own, and removes the image and the
+  container after. It names no
   specification and no version, and a release's file names no producer and
   no digest. A key the format does not name is an error. Command lines
   hold placeholders, `{claim}`, `{token}`, for a relay on an `ip` link

@@ -3,6 +3,7 @@ package cases
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/buildwarden/buildwarden-specs/conformance"
@@ -34,7 +35,7 @@ func TestFaults(t *testing.T) {
 		fixture.Size:     filesAsStated,
 		fixture.Digest:   filesAsStated,
 		fixture.Platform: binariesOfTheirPlatforms,
-		fixture.Token:    hostStart,
+		fixture.Token:    start,
 		fixture.Defaults: refusesWithoutValues,
 	}
 	l, err := relayreleaseforms.Spec.Load()
@@ -58,15 +59,15 @@ func TestFaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if reason := launches(a.Declared()); c.Applies != nil && reason != "" {
-				_ = a.Close()
-				t.Skipf("the case %s does not apply on this host: %s", c.Name, reason)
-			}
 			rep := r.Run(t.Context(), "fixture "+string(f), a, []runner.Case{c})
 			var b bytes.Buffer
 			_ = rep.Write(&b)
 			if len(rep.Cases) != 1 || rep.Cases[0].Result != runner.Fail {
 				t.Errorf("the case %s did not fail against the fixture release with the fault %q:\n%s", c.Name, f, b.String())
+			} else if want := "without --build-if, the binary did not refuse"; f == fixture.Defaults && !strings.Contains(b.String(), want) {
+				// The interface is read only at the claim, which the case never
+				// makes, so nothing else would catch a binary that defaults it.
+				t.Errorf("the case %s failed, and not for a binary that serves without --build-if:\n%s", c.Name, b.String())
 			} else if testing.Verbose() {
 				t.Logf("as it should, the case failed:\n%s", b.String())
 			}

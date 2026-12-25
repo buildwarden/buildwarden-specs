@@ -26,6 +26,16 @@ it will be released as.
 - Shapes names the first shape, `linux-vm/v1`, whose document is
   `relay-shape-linux-vm`. No requirement changes. Released with the harness
   at `conformance/v0.3.0-dev.6`.
+- Host mode is removed: no release carries it. `--fd` leaves the launch
+  interface and `host` the manifest's `modes`, so `--build-if` is required in
+  every mode (FORM-29); FORM-43 is withdrawn, and its number is not used
+  again; and FORM-8, FORM-28, FORM-35, FORM-36 and the binary entries'
+  examples lose their host-mode clauses. The suite starts the binary in
+  container mode, on loopback and as a process of the host, where it started
+  it in host mode in the Linux sandbox: the case `host-start` is `start`, and
+  the launch cases apply where the manifest names a binary of the harness's
+  platform with the mode `container`. Released with the harness at
+  `conformance/v0.3.0-dev.8`.
 - G3 is deleted: the Go relay's VM init brings its build interface up
   unaddressed and takes its upstream address by DHCP, which the amended
   FORM-32 allows.

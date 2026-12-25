@@ -144,19 +144,23 @@ type Release interface {
 	Manifest(ctx context.Context) ([]byte, error)
 	// Open opens the release's file name, relative to its base location.
 	Open(ctx context.Context, name string) (io.ReadCloser, error)
-	// StartHost starts the release's binary file name in host mode on the
-	// launch interface of relay-release-forms, with a frame socket, a claim
-	// endpoint and a claim token of the attachment's, and returns once it
-	// serves its claim endpoint: the instance, whose Claim names the
-	// endpoint and the token, and the network the endpoint is reached on.
-	// The caller stops the instance.
-	StartHost(ctx context.Context, name string) (Instance, Network, error)
-	// RunHost starts the release's binary file name in host mode on the
-	// launch interface less the value omit names ("mode", "claim-addr",
-	// "fd" or "token"), and waits for it to exit. It returns the exit
-	// status and what the binary wrote to its standard error, or an error
-	// when it did not exit within RefuseLimit, after which it was killed.
-	RunHost(ctx context.Context, name, omit string) (status int, stderr []byte, err error)
+	// StartBinary starts the release's binary file name in container mode on
+	// the launch interface of relay-release-forms, as a process of this host
+	// with this process's privileges, with the loopback interface as its
+	// build interface and a claim endpoint on loopback and a claim token of
+	// the attachment's, and returns once it serves its claim endpoint: the
+	// instance, whose Claim names the endpoint and the token, and the
+	// network the endpoint is reached on. A relay reads its build interface
+	// when it is claimed (relay-claim CLAIM-54), and a case never claims this
+	// one, so the start needs no link, privilege or sandbox. The caller
+	// stops the instance.
+	StartBinary(ctx context.Context, name string) (Instance, Network, error)
+	// RunBinary starts the release's binary file name as StartBinary does,
+	// less the value omit names, one of Omissions, and waits for it to exit.
+	// It returns the exit status and what the binary wrote to its standard
+	// error, or an error when it did not exit within RefuseLimit, after
+	// which it was killed.
+	RunBinary(ctx context.Context, name, omit string) (status int, stderr []byte, err error)
 	// StartVM boots a VM of the release's files, on the links the qemu
 	// launcher gives a relay's VM image, with a claim token of the
 	// attachment's, and returns once it serves its claim endpoint: the
@@ -212,6 +216,6 @@ type VMRun struct {
 	Console []byte
 }
 
-// Omissions are the values of the launch interface a host-mode start
-// needs, as RunHost's omit names them.
-var Omissions = []string{"mode", "claim-addr", "fd", "token"}
+// Omissions are the values of the launch interface a start needs, as
+// RunBinary's omit names them.
+var Omissions = []string{"mode", "claim-addr", "build-if", "token"}

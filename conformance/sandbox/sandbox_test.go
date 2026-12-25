@@ -326,7 +326,10 @@ func TestReexecs(t *testing.T) {
 		{name: "an oci relay as a user", f: relay("oci"), euid: 1000},
 		{name: "an external relay", f: relay("external"), euid: 1000},
 		{name: "a collector", f: target.File{Role: "collector", Launcher: "exec"}, euid: 1000},
-		{name: "a release as a user", f: target.File{Role: "release"}, euid: 1000, want: true},
+		// A release's binary is no longer started in the sandbox, so its
+		// check needs no namespace of its own: what re-runs is still exactly
+		// what the sandbox serves without root.
+		{name: "a release as a user", f: target.File{Role: "release"}, euid: 1000},
 		{name: "a release as root", f: target.File{Role: "release"}, euid: 0},
 	}
 	for _, tt := range tests {

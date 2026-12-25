@@ -36,6 +36,9 @@ func TestMain(m *testing.M) {
 	if how := os.Getenv(firecrackerEnv); how != "" {
 		os.Exit(standInFirecracker(how, args))
 	}
+	if os.Getenv(hostRelayEnv) != "" {
+		os.Exit(standInHostRelay(args))
+	}
 	// Only the variables the tests set are printed: a platform may add its
 	// own to a process's environment (Windows adds SYSTEMROOT).
 	var env []string

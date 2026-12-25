@@ -217,7 +217,7 @@ func (a *releaseAttachment) RunImage(ctx context.Context, archive string) (int, 
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
 	// The runtime's own start is bounded as a target's command is, and the
-	// relay's refusal as RunHost bounds a binary's.
+	// relay's refusal as RunBinary bounds a binary's.
 	limit := containerLimit + RefuseLimit
 	select {
 	case <-done:
