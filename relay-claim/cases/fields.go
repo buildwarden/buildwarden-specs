@@ -2,6 +2,7 @@ package cases
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -279,6 +280,47 @@ var upstreamAllowTaken = runner.Case{
 			"169.254.0.0/16", "169.254.169.254", "100.100.100.200", "100.100.100.200/32",
 		}})))
 	},
+}
+
+// trailingInvalid sends each kind of value CLAIM-57 does not define. The
+// numbers are written as they are sent, since Go's encoding would not keep
+// the one above an int64.
+var trailingInvalid = runner.Case{
+	Name:  "a claim whose trailing_download_timeout_seconds is no value of the field is answered 400 invalid claim",
+	Cites: []string{"CLAIM-57", "CLAIM-48"},
+	Role:  "relay",
+	Ends:  true,
+	Run: func(t *runner.T) {
+		refuseAll(t, func(r *relayRun) []variant {
+			var vs []variant
+			for _, v := range []string{"-2", "1.5", `"30"`, "true", "[30]", "9223372036854775808"} {
+				vs = append(vs, variant{"a trailing_download_timeout_seconds of " + v,
+					r.base().with(claim{"trailing_download_timeout_seconds": json.RawMessage(v)}).body(), "invalid claim: "})
+			}
+			return vs
+		})
+	},
+}
+
+// trailingTaken is a case for each value CLAIM-57 defines, each claiming a
+// fresh relay. What the relay does with it is relay-guest-api's (GUEST-61).
+func trailingTaken() []runner.Case {
+	var out []runner.Case
+	for _, v := range []string{"-1", "0", "30", "9223372036854775807"} {
+		out = append(out, runner.Case{
+			Name:  "a relay takes a claim with trailing_download_timeout_seconds " + v,
+			Cites: []string{"CLAIM-57"},
+			Role:  "relay",
+			Ends:  true,
+			Run: func(t *runner.T) {
+				r := startRelay(t, attach.Params{})
+				r.tunnel(collector.New(collector.Form{}, nil))
+				accepted(t, "a claim with trailing_download_timeout_seconds "+v,
+					r.send(r.base().with(claim{"trailing_download_timeout_seconds": json.RawMessage(v)})))
+			},
+		})
+	}
+	return out
 }
 
 // claimLimit has a fresh relay, its tunnel open, refuse a claim whose JSON

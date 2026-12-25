@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -42,6 +43,11 @@ const (
 // completion: nothing is recorded or sent after it.
 var ErrCompleted = errors.New("the session has completed")
 
+// ErrCutOff is the error for an exchange that was still in progress when the
+// wait at the completion was over (GUEST-61): the ledger has ended with its
+// open record and no close, and the build is sent nothing more of it.
+var ErrCutOff = errors.New("the exchange was cut off at the build's completion")
+
 // Reply is the collector's answer to a request of the session.
 type Reply struct {
 	Status int
@@ -69,13 +75,21 @@ type Session struct {
 
 	mu        sync.Mutex
 	completed bool
-	captures  int
-	activity  time.Time
-	outputs   sync.WaitGroup
-	beat      chan struct{}
-	beatDone  chan struct{}
-	done      chan struct{}
-	beats     int
+	// waiting is set while the completion waits for the exchanges in
+	// progress, of which there are inProgress; drained is closed when the
+	// last of them ends. cut is done once those left are cut off.
+	waiting    bool
+	inProgress int
+	drained    chan struct{}
+	cut        context.Context
+	cutOff     context.CancelFunc
+	captures   int
+	activity   time.Time
+	outputs    sync.WaitGroup
+	beat       chan struct{}
+	beatDone   chan struct{}
+	done       chan struct{}
+	beats      int
 }
 
 // Claim is the claim the session was started with.
@@ -187,6 +201,95 @@ func (s *Session) begin() error {
 	return nil
 }
 
+// openExchange is an exchange whose open record the ledger holds: it is in
+// progress, and the completion waits for it as the claim says, until end.
+type openExchange struct {
+	ch   ledgerwriter.Channel
+	sent func()
+	end  func()
+}
+
+// open records req's opening and header fields and counts it among the
+// exchanges in progress. The count and the open record are made under the
+// lock the completion takes, so that every exchange opened is one whose open
+// the ledger held when the build completed (GUEST-61). sent says that the
+// exchange's outputs have been answered, and end that it has ended: its
+// close is recorded and the build has been sent its response, or it is not
+// going to be. Each counts once.
+func (s *Session) open(req Request) (*openExchange, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.completed {
+		return nil, ErrCompleted
+	}
+	ch, err := s.ledger.Open(ledgerwriter.HTTPOpen, req.openMeta())
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ledger.Checkpoint(ch, ledgerwriter.Out(req.Header), ledgerwriter.HTTPHeaders, headerMeta(req.Header)); err != nil {
+		return nil, err
+	}
+	s.outputs.Add(1)
+	s.inProgress++
+	return &openExchange{ch: ch, sent: sync.OnceFunc(s.outputs.Done), end: sync.OnceFunc(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.inProgress--; s.inProgress == 0 && s.drained != nil {
+			close(s.drained)
+		}
+	})}, nil
+}
+
+// untilCutOff is ctx, ended also when the exchanges in progress are cut off.
+func (s *Session) untilCutOff(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(s.cut, cancel)
+	return ctx, func() { stop(); cancel() }
+}
+
+// cutOffError is err, or ErrCutOff for a record the ended ledger did not
+// take.
+func cutOffError(err error) error {
+	if errors.Is(err, ledgerwriter.ErrEnded) {
+		return ErrCutOff
+	}
+	return err
+}
+
+// awaitInProgress is the wait at the completion (GUEST-61): it returns when
+// the exchanges in progress have all ended, when the claim's
+// trailing_download_timeout_seconds have passed, or when the ledger's
+// request has ended, whichever is first. The heartbeat goes on meanwhile,
+// since the wait is the build's activity (GUEST-20).
+func (s *Session) awaitInProgress(ctx context.Context) {
+	limit := s.claim.TrailingDownloadTimeout
+	s.mu.Lock()
+	n := s.inProgress
+	if limit == 0 || n == 0 {
+		s.mu.Unlock()
+		return
+	}
+	s.waiting, s.drained = true, make(chan struct{})
+	s.mu.Unlock()
+	s.relay.logf("completion: waiting for %d exchanges in progress", n)
+	var passed <-chan time.Time
+	// A limit a time.Duration cannot hold is 292 years or more: none.
+	if limit > 0 && limit <= int64(math.MaxInt64/time.Second) {
+		t := time.NewTimer(time.Duration(limit) * time.Second)
+		defer t.Stop()
+		passed = t.C
+	}
+	select {
+	case <-s.drained:
+	case <-passed:
+	case <-s.ledgerDone:
+	case <-ctx.Done():
+	}
+	s.mu.Lock()
+	s.waiting = false
+	s.mu.Unlock()
+}
+
 // Activity is the build's activity, which keeps the heartbeat beating
 // (COLLIN-30).
 func (s *Session) Activity() {
@@ -232,21 +335,24 @@ func (r Request) openMeta() map[string]any {
 // as stored (the Go relay leaves the channel open, N25). It returns the
 // collector's reply and the number of bytes streamed.
 func (s *Session) Artifact(ctx context.Context, req Request, name string, body io.Reader) (*Reply, int64, error) {
-	if err := s.begin(); err != nil {
+	o, err := s.open(req)
+	if err != nil {
 		return nil, 0, err
 	}
-	defer s.outputs.Done()
+	defer o.end()
+	rep, n, err := s.artifact(ctx, o, name, body)
+	return rep, n, cutOffError(err)
+}
+
+func (s *Session) artifact(ctx context.Context, o *openExchange, name string, body io.Reader) (*Reply, int64, error) {
+	defer o.sent()
 	path, err := escapeName(name, false)
 	if err != nil {
 		return nil, 0, err
 	}
-	ch, err := s.ledger.Open(ledgerwriter.HTTPOpen, req.openMeta())
-	if err != nil {
-		return nil, 0, err
-	}
-	if err := s.ledger.Checkpoint(ch, ledgerwriter.Out(req.Header), ledgerwriter.HTTPHeaders, headerMeta(req.Header)); err != nil {
-		return nil, 0, err
-	}
+	ctx, cancel := s.untilCutOff(ctx)
+	defer cancel()
+	ch := o.ch
 	h := ledgerwriter.NewHash()
 	r, err := s.request(ctx, http.MethodPut, "/v1/artifacts/"+path, io.TeeReader(body, h))
 	if err != nil {
@@ -258,7 +364,7 @@ func (s *Session) Artifact(ctx context.Context, req Request, name string, body i
 		err = s.ledger.Artifact(ch, h.Payload(true), ledgerwriter.ArtifactMeta, map[string]any{"name": name, "context": map[string]any{}})
 		return rep, h.Len(), err
 	}
-	if cerr := s.ledger.Close(ch, ledgerwriter.Payload{}, ledgerwriter.None, nil); err == nil {
+	if cerr := s.ledger.Close(ch, ledgerwriter.Payload{}, ledgerwriter.None, nil); err == nil || errors.Is(cerr, ledgerwriter.ErrEnded) {
 		err = cerr
 	}
 	return rep, h.Len(), err
@@ -288,11 +394,18 @@ type CaptureResult struct {
 // A capture the collector does not store is the relay's to log
 // (COLLOUT-25); it does not fail the exchange.
 func (s *Session) Exchange(ctx context.Context, x Exchange) ([]CaptureResult, error) {
-	if err := s.begin(); err != nil {
+	o, err := s.open(x.Request)
+	if err != nil {
 		return nil, err
 	}
-	defer s.outputs.Done()
-	if err := s.record(x); err != nil {
+	defer o.end()
+	return s.exchanged(ctx, o, x)
+}
+
+// exchanged records the rest of x, which o opened, and sends its captures.
+func (s *Session) exchanged(ctx context.Context, o *openExchange, x Exchange) ([]CaptureResult, error) {
+	defer o.sent()
+	if err := s.record(o, x); err != nil {
 		return nil, err
 	}
 	type part struct {
@@ -328,33 +441,16 @@ func (s *Session) Exchange(ctx context.Context, x Exchange) ([]CaptureResult, er
 	return out, nil
 }
 
-// Record records x as Exchange does and sends no capture: what the relay
-// serves the build from its collector (the build script, the bootstrap
-// config, a file of the context), which is an input recorded as the body of
-// a GET's response and not a proxied exchange (relay-guest-api, GUEST-49;
-// relay-claim, CLAIM-25).
-func (s *Session) Record(x Exchange) error {
-	if err := s.begin(); err != nil {
-		return err
-	}
-	defer s.outputs.Done()
-	return s.record(x)
-}
-
-// record writes x's records: its opening, its request's header fields and
-// body, and its response's header fields, and closes it with the
-// response's body.
-func (s *Session) record(x Exchange) error {
-	l := s.ledger
-	ch, err := l.Open(ledgerwriter.HTTPOpen, x.openMeta())
-	if err != nil {
-		return err
-	}
-	steps := []func() error{
-		func() error {
-			return l.Checkpoint(ch, ledgerwriter.Out(x.Header), ledgerwriter.HTTPHeaders, headerMeta(x.Header))
-		},
-	}
+// record writes the records of x after its opening, which is o: its
+// request's body and its response's header fields, and closes it with the
+// response's body. It sends no capture: what the relay serves the build from
+// its collector (the build script, the bootstrap config, a file of the
+// context) is recorded with it alone, an input recorded as the body of a
+// GET's response and not a proxied exchange (relay-guest-api, GUEST-49;
+// relay-claim, CLAIM-25). After the ledger has ended the error is ErrCutOff.
+func (s *Session) record(o *openExchange, x Exchange) error {
+	l, ch := s.ledger, o.ch
+	var steps []func() error
 	if x.Body != nil {
 		steps = append(steps, func() error {
 			return l.Checkpoint(ch, ledgerwriter.Out(x.Body), ledgerwriter.HTTPBody, nil)
@@ -369,7 +465,7 @@ func (s *Session) record(x Exchange) error {
 		})
 	for _, step := range steps {
 		if err := step(); err != nil {
-			return err
+			return cutOffError(err)
 		}
 	}
 	return nil
@@ -489,7 +585,7 @@ func (s *Session) heartbeat(ctx context.Context) {
 			return
 		case now := <-t.C:
 			s.mu.Lock()
-			active := !s.activity.IsZero() && now.Sub(s.activity) < HeartbeatActive
+			active := s.waiting || !s.activity.IsZero() && now.Sub(s.activity) < HeartbeatActive
 			s.mu.Unlock()
 			if active {
 				_, _ = s.signal(ctx, "/v1/heartbeat", nil)
@@ -508,11 +604,15 @@ type Completion struct {
 	Error    string `json:"error"`
 }
 
-// Complete completes the build. The first call stops the heartbeat, waits
-// for every output already begun to be answered, ends the ledger and waits
-// for its request's reply or failure, and only then sends the completion
-// (COLLOUT-29, COLLIN-35). A later call sends the completion again, which a
-// relay may (COLLIN-32). The relay does not depend on the reply
+// Complete completes the build. The first call waits for the exchanges in
+// progress as the claim says (GUEST-61), stops the heartbeat, ends the
+// ledger, which cuts off those still in progress, waits for every output
+// already begun to be answered and for the ledger request's reply or
+// failure, and only then sends the completion
+// (COLLOUT-29, COLLIN-35). A later call waits until the first has sent its
+// completion, so that it neither passes the ledger's end nor answers the
+// build during the wait, and then sends the completion again, which a relay
+// may (COLLIN-32). The relay does not depend on the reply
 // (COLLIN-34): it is returned for the caller to log.
 func (s *Session) Complete(ctx context.Context, c Completion) (*Reply, error) {
 	s.mu.Lock()
@@ -520,15 +620,28 @@ func (s *Session) Complete(ctx context.Context, c Completion) (*Reply, error) {
 	s.completed = true
 	s.mu.Unlock()
 	if first {
+		s.awaitInProgress(ctx)
 		close(s.beat)
 		<-s.beatDone
-		s.outputs.Wait()
+		// The ledger ends before the exchanges are cut off, so that none of
+		// them records an end it did not have. One whose close it already
+		// holds goes on to send the build its response.
 		if err := s.ledger.End(); err != nil {
 			s.relay.logf("the ledger: %v", err)
 		}
+		s.cutOff()
+		s.outputs.Wait()
 		s.stream.Close()
 		select {
 		case <-s.ledgerDone:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	} else {
+		select {
+		case <-s.done:
+		case <-s.relay.done:
+			return nil, errors.New("the relay ended before the build's first completion was sent")
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}

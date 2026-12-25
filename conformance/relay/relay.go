@@ -65,8 +65,13 @@
 //     and an upstream's header fields are written as recorded (N20).
 //   - A response that ends at the close, or says Connection: close, closes
 //     the connection after it (N17).
-//   - After the completion, a request it would record is refused 409, and
-//     nothing is recorded or sent upstream (GUEST-55; D18).
+//   - After the completion, a request it would record is refused 503, as
+//     GUEST-61 has one refused while the relay waits, and nothing is
+//     recorded or sent upstream (GUEST-55; D18). Console output is refused
+//     409.
+//   - It holds a proxied response until it has all of it, so an exchange cut
+//     off at the completion (GUEST-61) is a connection closed with no
+//     response at all.
 //   - It serves DNS over TCP on a frame link (GUEST-6 lets it; D15), and
 //     its lease and its listeners are serving before the claim's 200 in
 //     every mode (D19).
@@ -491,6 +496,7 @@ func (r *Relay) start(c *Claim) (*Session, error) {
 		relay: r, claim: c, base: TunnelURL,
 		ledgerDone: make(chan struct{}), beat: make(chan struct{}), beatDone: make(chan struct{}), done: make(chan struct{}),
 	}
+	s.cut, s.cutOff = context.WithCancel(ctx)
 	if c.Tunnel() {
 		r.mu.Lock()
 		s.client = r.tunnel

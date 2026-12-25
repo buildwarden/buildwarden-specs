@@ -443,13 +443,16 @@ func TestNothingRecordedAfterCompletion(t *testing.T) {
 	}
 	waitCompletion(t, c.coll)
 	before, _, _ := c.coll.Ledger()
+	// 503 is what GUEST-61 has a relay answer from the completion on, where
+	// it was the harness's own 409; that nothing is recorded or stored, which
+	// this test is about, is checked below as before.
 	for _, url := range []string{"http://" + originName + "/", "http://cwd/a"} {
-		if status, _, _ := c.do(t, "GET", url, nil); status != 409 {
-			t.Errorf("GET %s after the completion: %d, want 409", url, status)
+		if status, _, _ := c.do(t, "GET", url, nil); status != 503 {
+			t.Errorf("GET %s after the completion: %d, want 503", url, status)
 		}
 	}
-	if status, _, _ := c.do(t, "POST", "http://artifacts/late", []byte("x")); status != 409 {
-		t.Errorf("an artifact after the completion: %d, want 409", status)
+	if status, _, _ := c.do(t, "POST", "http://artifacts/late", []byte("x")); status != 503 {
+		t.Errorf("an artifact after the completion: %d, want 503", status)
 	}
 	if status, _, body := c.do(t, "GET", "http://artifacts/heartbeat", nil); status != 200 || body != "ok\n" {
 		t.Errorf("the heartbeat after the completion: %d %q", status, body)

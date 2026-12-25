@@ -60,6 +60,12 @@ type Claim struct {
 	// BuildTimeout is the claim's build_timeout_seconds, or 0 when it has
 	// none (CLAIM-55).
 	BuildTimeout time.Duration
+	// TrailingDownloadTimeout is the claim's
+	// trailing_download_timeout_seconds: how long the relay waits at the
+	// completion for the exchanges in progress, in seconds, 0 for not at
+	// all, which an absent field is too, and -1 for until each has ended
+	// (CLAIM-57).
+	TrailingDownloadTimeout int64
 }
 
 // Tunnel says whether the claim selects the tunnel.
@@ -200,14 +206,14 @@ func bytesField(m member, where string) ([]byte, error) {
 }
 
 var (
-	claimFields       = []string{"collector_url", "collector_token", "capture_mode", "upstream_ca_certs", "environment", "build_link", "upstream_dns", "build_timeout_seconds", "upstream_allow"}
+	claimFields       = []string{"collector_url", "collector_token", "capture_mode", "upstream_ca_certs", "environment", "build_link", "upstream_dns", "build_timeout_seconds", "upstream_allow", "trailing_download_timeout_seconds"}
 	environmentFields = []string{"type", "payload", "metadata"}
 	buildLinkFields   = []string{"prefix", "relay", "guest"}
 )
 
 // decode reads a claim's body and checks every rule of relay-claim that is
-// answered 400 "invalid claim: ..." (CLAIM-18 to CLAIM-30, CLAIM-55,
-// CLAIM-56), in the order of the field table. tunnel says whether the relay has accepted a tunnel.
+// answered 400 "invalid claim: ..." (CLAIM-18 to CLAIM-30, CLAIM-55 to
+// CLAIM-57), in the order of the field table. tunnel says whether the relay has accepted a tunnel.
 func decode(body []byte, tunnel bool) (*Claim, error) {
 	if len(body) > MaxClaim {
 		return nil, invalid("the body is over %d bytes", MaxClaim)
@@ -248,6 +254,8 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 			c.BuildTimeout, err = buildTimeout(m)
 		case "upstream_allow":
 			allow = &members[i]
+		case "trailing_download_timeout_seconds":
+			c.TrailingDownloadTimeout, err = trailingDownloadTimeout(m)
 		}
 		if err != nil {
 			return nil, err
@@ -340,6 +348,17 @@ func buildTimeout(m member) (time.Duration, error) {
 		return 0, invalid("build_timeout_seconds %s is larger than this relay can hold", s)
 	}
 	return time.Duration(n) * time.Second, nil
+}
+
+// trailingDownloadTimeout reads trailing_download_timeout_seconds: -1, 0 or
+// a positive integer of seconds, up to the largest signed 64-bit integer
+// (CLAIM-57).
+func trailingDownloadTimeout(m member) (int64, error) {
+	n, err := strconv.ParseInt(string(m.value), 10, 64)
+	if err != nil || n < -1 {
+		return 0, invalid("trailing_download_timeout_seconds is not -1, 0 or a positive integer of seconds")
+	}
+	return n, nil
 }
 
 func environment(m member) (*Environment, error) {

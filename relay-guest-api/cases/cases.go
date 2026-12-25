@@ -82,5 +82,11 @@ var Cases = []runner.Case{
 	caCertificate,
 	roundTrip,
 	nothingAfterCompletion,
+	waitedNone,
+	waitedLimit,
+	waitedAll,
+	refusedWhileWaiting,
+	repeatedWhileWaiting,
+	waitedNothingOpen,
 	refusalsPlain,
 }

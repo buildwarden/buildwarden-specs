@@ -101,6 +101,12 @@
         "type": "string",
         "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:/(?:[89]|[12][0-9]|3[0-2]))?$"
       }
+    },
+    "trailing_download_timeout_seconds": {
+      "description": "How long the relay waits, when the build completes, for the exchanges still in progress, in seconds; 0 not at all, as when absent, and -1 until every one has ended (CLAIM-57).",
+      "type": "integer",
+      "minimum": -1,
+      "maximum": 9223372036854775807
     }
   },
   "required": ["collector_url", "upstream_ca_certs"],

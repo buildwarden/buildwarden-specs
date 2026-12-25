@@ -59,6 +59,9 @@ type Config struct {
 	BuildLink       *BuildLink   `json:"build_link,omitempty"`
 	UpstreamDNS     []string     `json:"upstream_dns,omitempty"`
 	UpstreamAllow   []string     `json:"upstream_allow,omitempty"`
+	// TrailingDownloadTimeout is left out when it is 0, which means the
+	// same as the field absent (CLAIM-57).
+	TrailingDownloadTimeout int64 `json:"trailing_download_timeout_seconds,omitempty"`
 }
 
 // Environment is the claim's environment; its byte strings are written in
