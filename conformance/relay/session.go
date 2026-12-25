@@ -609,8 +609,10 @@ type Completion struct {
 // ledger, which cuts off those still in progress, waits for every output
 // already begun to be answered and for the ledger request's reply or
 // failure, and only then sends the completion
-// (COLLOUT-29, COLLIN-35). A later call sends the completion again, which a
-// relay may (COLLIN-32). The relay does not depend on the reply
+// (COLLOUT-29, COLLIN-35). A later call waits until the first has sent its
+// completion, so that it neither passes the ledger's end nor answers the
+// build during the wait, and then sends the completion again, which a relay
+// may (COLLIN-32). The relay does not depend on the reply
 // (COLLIN-34): it is returned for the caller to log.
 func (s *Session) Complete(ctx context.Context, c Completion) (*Reply, error) {
 	s.mu.Lock()
@@ -632,6 +634,14 @@ func (s *Session) Complete(ctx context.Context, c Completion) (*Reply, error) {
 		s.stream.Close()
 		select {
 		case <-s.ledgerDone:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	} else {
+		select {
+		case <-s.done:
+		case <-s.relay.done:
+			return nil, errors.New("the relay ended before the build's first completion was sent")
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}

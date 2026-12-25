@@ -86,6 +86,7 @@ var Cases = []runner.Case{
 	waitedLimit,
 	waitedAll,
 	refusedWhileWaiting,
+	repeatedWhileWaiting,
 	waitedNothingOpen,
 	refusalsPlain,
 }

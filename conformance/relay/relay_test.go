@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -958,6 +959,61 @@ func TestCompleteCutsOff(t *testing.T) {
 				t.Errorf("channels %v left open and %d artifacts stored, want the artifact's channel alone and none", l.Unclosed, len(coll.Artifacts()))
 			}
 		})
+	}
+}
+
+// TestALaterCompleteWaitsForTheFirst: a completion made while the first one
+// waits for an exchange in progress neither returns nor reaches the collector
+// before the first: the collector would take it as the build's result, with
+// the ledger still open (COLLIN-24, COLLIN-35; GUEST-61).
+func TestALaterCompleteWaitsForTheFirst(t *testing.T) {
+	t.Parallel()
+	fx := newRelay(t, Config{})
+	coll := collector.New(collector.Form{ServesAfterCompletion: true}, nil)
+	tun, rep, err := fx.cl.Session(ctx(t), coll, claimant.Config{UpstreamDNS: upDNS(), TrailingDownloadTimeout: -1})
+	expect(t, rep, err, 200, "{")
+	defer tun.Close()
+	s, err := fx.r.Session(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ctx(t)
+	body := &blocking{release: make(chan struct{}), r: strings.NewReader("slow")}
+	release := sync.OnceFunc(func() { close(body.release) })
+	defer release()
+	streamed := make(chan error, 1)
+	go func() {
+		_, _, err := s.Artifact(c, artReq, "slow", body)
+		streamed <- err
+	}()
+	for index(coll.Requests(), "/v1/artifacts/slow") < 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	first, later := make(chan error, 1), make(chan error, 1)
+	complete := func(code int64, done chan<- error) {
+		_, err := s.Complete(c, Completion{ExitCode: code})
+		done <- err
+	}
+	go complete(3, first)
+	for !s.Completed() {
+		time.Sleep(time.Millisecond)
+	}
+	go complete(0, later)
+	time.Sleep(300 * time.Millisecond)
+	if len(later) != 0 {
+		t.Error("a later completion returned while the first one waited")
+	}
+	if index(coll.Requests(), "/v1/complete") >= 0 {
+		t.Error("the collector received a completion while the first one waited")
+	}
+	release()
+	for what, done := range map[string]chan error{"the artifact": streamed, "the first completion": first, "the later one": later} {
+		if err := <-done; err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if got, ok := coll.Completion(); !ok || got.ExitCode != 3 {
+		t.Errorf("the collector has the completion %+v (%t), want the first one's exit code 3", got, ok)
 	}
 }
 

@@ -92,8 +92,11 @@ type pending struct {
 
 // start sends req to port 80 on a connection of its own and reads the
 // response beside the case.
-func (w *web) start(req string) *pending {
-	p := &pending{what: "the build's " + firstLine(req), conn: w.conn(80, ""), done: make(chan struct{})}
+func (w *web) start(req string) *pending { return w.startOn(80, req) }
+
+// startOn is start to another port of the relay.
+func (w *web) startOn(port uint16, req string) *pending {
+	p := &pending{what: "the build's " + firstLine(req), conn: w.conn(port, ""), done: make(chan struct{})}
 	if _, err := io.WriteString(p.conn, req); err != nil {
 		w.t.Fatalf("%s: %v", p.what, err)
 	}
@@ -286,10 +289,25 @@ var waitedAll = runner.Case{
 	},
 }
 
+// completing returns once the relay has taken the completion up, with the
+// path of the request it refused for it: the build cannot see when that is,
+// so it asks until it is refused.
+func (w *web) completing() string {
+	t := w.t
+	for deadline := time.Now().Add(within); ; sleep(t, 20*time.Millisecond) {
+		p := fmt.Sprintf("/new/%d", time.Now().UnixNano())
+		if rep := w.get(originName, p); rep.status != http.StatusOK {
+			refused(t, "GET "+p+" for "+originName+" while the relay waits", rep, http.StatusServiceUnavailable, "")
+			return p
+		} else if time.Now().After(deadline) {
+			t.Fatalf("the relay still proxies new requests %s after the build completed", within)
+		}
+	}
+}
+
 // refusedWhileWaiting: during the wait a request the relay would record is
 // answered 503, reaches no upstream and no collector, and is in no record,
-// and the exchange waited for still ends whole. The build cannot see when
-// the relay has taken the completion up, so it asks until it is refused.
+// and the exchange waited for still ends whole.
 var refusedWhileWaiting = runner.Case{
 	Name:  "while the relay waits at the completion, it answers a new request 503 and records nothing of it",
 	Cites: []string{"GUEST-61", "GUEST-55"},
@@ -301,16 +319,7 @@ var refusedWhileWaiting = runner.Case{
 		down := w.download("/held/long")
 		w.inProgress("/held/long")
 		exit := w.start(request(http.MethodPost, "/exit?code=0", "artifacts", nil))
-		path := ""
-		for deadline := time.Now().Add(within); path == ""; sleep(t, 20*time.Millisecond) {
-			p := fmt.Sprintf("/new/%d", time.Now().UnixNano())
-			if rep := w.get(originName, p); rep.status != http.StatusOK {
-				refused(t, "GET "+p+" for "+originName+" while the relay waits", rep, http.StatusServiceUnavailable, "")
-				path = p
-			} else if time.Now().After(deadline) {
-				t.Fatalf("the relay still proxies new requests %s after the build completed", within)
-			}
-		}
+		path := w.completing()
 		refused(t, "GET http://artifacts/build-script while the relay waits", w.get("artifacts", "/build-script"), http.StatusServiceUnavailable, "")
 		refused(t, "POST http://artifacts/new.bin while the relay waits", w.post("artifacts", "/new.bin", []byte("new\n")), http.StatusServiceUnavailable, "")
 		select {
@@ -338,6 +347,51 @@ var refusedWhileWaiting = runner.Case{
 		if n := len(w.received(http.MethodGet, "/v1/build-script")) + len(w.received(http.MethodPut, "/v1/artifacts/new.bin")); n != 0 {
 			t.Errorf("the collector received %d requests for what was refused while the relay waited:\n%s", n, w.requests())
 		}
+	},
+}
+
+// repeatedWhileWaiting: a completion made again during the wait, at /exit or
+// on the control plane, is answered no earlier than the first: its answer
+// tells the build environment that it may end, which would cut off what the
+// relay waits for. The collector is sent none before the ledger has ended,
+// and the first one's exit code is the build's.
+var repeatedWhileWaiting = runner.Case{
+	Name:  "while the relay waits at the completion, it answers a completion made again only once the wait is over",
+	Cites: []string{"GUEST-61", "GUEST-21", "GUEST-39"},
+	Role:  "relay",
+	Ends:  true,
+	Run: func(t *runner.T) {
+		w := startWeb(t, webOpts{trailing: -1})
+		h := hold(w)
+		down := w.download("/held/long")
+		w.inProgress("/held/long")
+		all := []*pending{w.start(request(http.MethodPost, "/exit?code=0", "artifacts", nil))}
+		w.completing()
+		all = append(all,
+			w.start(request(http.MethodPost, "/exit?code=7", "artifacts", nil)),
+			w.startOn(controlPort, request(http.MethodPost, "/v1/complete?code=8", "control", nil)))
+		sleep(t, time.Second)
+		for _, p := range all {
+			select {
+			case <-p.done:
+				t.Errorf("%s was answered (%s, %v) with a download in progress and no limit", p.what, p.rep, p.err)
+			default:
+			}
+		}
+		if n := len(w.received(http.MethodPost, "/v1/complete")); n != 0 {
+			t.Errorf("the collector received %d completions while the relay waited:\n%s", n, w.requests())
+		}
+		h.release("/held/long")
+		for _, p := range all {
+			w.wait(p, within)
+			if p.err != nil {
+				t.Errorf("%s: %v", p.what, p.err)
+				continue
+			}
+			expect(t, p.what, p.rep, http.StatusOK, "", nil)
+		}
+		w.completedInOrder(all[0].what, 0)
+		w.whole(w.ledger(), down, "/held/long")
 	},
 }
 

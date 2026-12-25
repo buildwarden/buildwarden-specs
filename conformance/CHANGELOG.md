@@ -15,7 +15,8 @@ line of `go.work` to it.
   it waits for the exchanges in progress as the field says, with its
   heartbeat going on, and then cuts them off, which without the field is at
   once, where it waited for an artifact being stored; and it answers a request it
-  would record after the completion `503`, not `409`.
+  would record after the completion `503`, not `409`. A completion made
+  again before the first has been sent waits for it.
 - A release's attachment boots a VM of the release's files, as the document
   of a shape has a launcher boot it, in the Linux sandbox and as the `qemu`
   launcher boots a relay's VM image: `attach.Release.StartVM` returns one
