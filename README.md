@@ -134,9 +134,9 @@ These hold in every specification directory.
   boots a VM of a shape's files in the Linux sandbox as a `qemu` relay's,
   which needs what that one does: root, and qemu for the host's
   architecture; and it starts a container of a shape's image there as an
-  `oci` relay's, with docker and root: it hands docker the image's OCI
-  layout alone, under a name of its own, and removes the image and the
-  container after. It names no
+  `oci` relay's, with docker and root: it hands docker the image under
+  a name of its own, in a form each of docker's image stores loads, and
+  removes the image and the container after. It names no
   specification and no version, and a release's file names no producer and
   no digest. A key the format does not name is an error. Command lines
   hold placeholders, `{claim}`, `{token}`, for a relay on an `ip` link

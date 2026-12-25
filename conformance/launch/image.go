@@ -82,10 +82,15 @@ func (a *releaseAttachment) image(ctx context.Context, archive string) (rt, name
 }
 
 // loadable is the archive's OCI image layout as a tar file whose one image
-// manifest is named name, and nothing else of the archive: the runtime then
-// loads every conforming archive, whether or not it would take the archive
-// as it is, and replaces no tag of the host's with one the archive names.
-// An archive whose index.json names other than one manifest is an error.
+// manifest is named name, with a manifest.json of the harness's own that
+// gives the same image the same name, and nothing else of the archive: the
+// runtime then loads every conforming archive, whether or not it would take
+// the archive as it is, and replaces no tag of the host's with one the
+// archive names. Docker reads one of the two by where it stores its images:
+// its containerd image store the layout, and its classic store, the default
+// before docker 29 and of many hosts, manifest.json alone, without which it
+// refuses the layout. An archive whose index.json names other than one
+// manifest is an error.
 func loadable(r io.Reader, name string) ([]byte, error) {
 	files := map[string][]byte{}
 	var order []string
@@ -131,6 +136,11 @@ func loadable(r io.Reader, name string) ([]byte, error) {
 		return nil, err
 	}
 	files["index.json"] = b
+	digest, _ := m["digest"].(string)
+	if files["manifest.json"], err = dockerManifest(files, digest, name); err != nil {
+		return nil, err
+	}
+	order = append(order, "manifest.json")
 	var out bytes.Buffer
 	tw := tar.NewWriter(&out)
 	for _, d := range []string{"blobs/", "blobs/sha256/"} {
@@ -150,6 +160,30 @@ func loadable(r io.Reader, name string) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// dockerManifest is docker's own manifest.json for the image whose OCI
+// manifest is the layout's blob digest: its one image, under name, and the
+// layout's blobs of its configuration and its layers, in their order.
+func dockerManifest(files map[string][]byte, digest, name string) ([]byte, error) {
+	blob := func(digest string) string {
+		return "blobs/" + strings.Replace(digest, ":", "/", 1)
+	}
+	type descriptor struct {
+		Digest string `json:"digest"`
+	}
+	var m struct {
+		Config descriptor   `json:"config"`
+		Layers []descriptor `json:"layers"`
+	}
+	if err := json.Unmarshal(files[blob(digest)], &m); err != nil {
+		return nil, fmt.Errorf("its image manifest %q is no JSON document of the layout: %w", digest, err)
+	}
+	layers := make([]string, 0, len(m.Layers))
+	for _, l := range m.Layers {
+		layers = append(layers, blob(l.Digest))
+	}
+	return json.Marshal([]any{map[string]any{"Config": blob(m.Config.Digest), "RepoTags": []string{name}, "Layers": layers}})
 }
 
 // removeImage removes the image name the harness loaded. One already gone

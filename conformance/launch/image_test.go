@@ -40,34 +40,17 @@ func untar(t *testing.T, b []byte) (map[string][]byte, []string) {
 	}
 }
 
-// TestLoadable: what the runtime is handed is the layout alone, its one
-// manifest named by the harness, so that docker's manifest.json and a tag
-// the archive names never replace one of the host's.
+// TestLoadable: what the runtime is handed is the layout, its one manifest
+// named by the harness, and a manifest.json of the harness's that says the
+// same, so that a tag the archive names, in its own manifest.json, never
+// replaces one of the host's. The harness writes it whether or not the
+// archive has one: docker's classic image store loads by it alone.
 func TestLoadable(t *testing.T) {
-	archive, digest, err := fixture.ConformingImage([]byte("relay"), "amd64").Archive()
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := loadable(bytes.NewReader(archive), "docker.io/library/bw-conformance-image-1-1:abc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, names := untar(t, b)
-	if _, ok := files["manifest.json"]; ok || !slices.Contains(names, "oci-layout") {
-		t.Errorf("the loadable layout holds %q", names)
-	}
-	var index struct {
-		Manifests []struct {
-			Digest      string            `json:"digest"`
-			Annotations map[string]string `json:"annotations"`
-		} `json:"manifests"`
-	}
-	if err := json.Unmarshal(files["index.json"], &index); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]string{"io.containerd.image.name": "docker.io/library/bw-conformance-image-1-1:abc", "org.opencontainers.image.ref.name": "abc"}
-	if len(index.Manifests) != 1 || index.Manifests[0].Digest != digest || fmt.Sprint(index.Manifests[0].Annotations) != fmt.Sprint(want) {
-		t.Errorf("index.json %s", files["index.json"])
+	const name = "docker.io/library/bw-conformance-image-1-1:abc"
+	for _, docker := range []bool{true, false} {
+		im := fixture.ConformingImage([]byte("relay"), "amd64")
+		im.DockerManifest = docker
+		testLoadable(t, im, name)
 	}
 
 	two, _, _ := fixture.ConformingImage([]byte("relay"), "amd64").Layout()
@@ -80,8 +63,68 @@ func TestLoadable(t *testing.T) {
 	if _, err := loadable(bytes.NewReader(tb), "n:t"); err == nil || !strings.Contains(err.Error(), "names 2 manifests") {
 		t.Errorf("two manifests: %v", err)
 	}
+	gone, digest, _ := fixture.ConformingImage([]byte("relay"), "amd64").Layout()
+	delete(gone, "blobs/sha256/"+strings.TrimPrefix(digest, "sha256:"))
+	gb, _ := fixture.Tar(gone)
+	if _, err := loadable(bytes.NewReader(gb), "n:t"); err == nil || !strings.Contains(err.Error(), digest) {
+		t.Errorf("no image manifest among the blobs: %v", err)
+	}
 	if _, err := loadable(strings.NewReader("not a tar"), "n:t"); err == nil {
 		t.Error("a file that is not a tar is loadable")
+	}
+}
+
+// testLoadable holds what loadable makes of im under name to TestLoadable.
+func testLoadable(t *testing.T, im fixture.Image, name string) {
+	t.Helper()
+	archive, digest, err := im.Archive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := loadable(bytes.NewReader(archive), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, names := untar(t, b)
+	if !slices.Contains(names, "oci-layout") {
+		t.Errorf("the loadable layout holds %q", names)
+	}
+	// Its name, and only that, is the harness's; what it loads is the
+	// image the OCI manifest names, configuration and layers.
+	var oci struct {
+		Config struct {
+			Digest string `json:"digest"`
+		} `json:"config"`
+		Layers []struct {
+			Digest string `json:"digest"`
+		} `json:"layers"`
+	}
+	blob := func(digest string) string { return "blobs/sha256/" + strings.TrimPrefix(digest, "sha256:") }
+	if err := json.Unmarshal(files[blob(digest)], &oci); err != nil || len(oci.Layers) != 1 {
+		t.Fatalf("the image manifest: %v: %s", err, files[blob(digest)])
+	}
+	var docker []struct {
+		Config           string
+		RepoTags, Layers []string
+	}
+	if err := json.Unmarshal(files["manifest.json"], &docker); err != nil || len(docker) != 1 {
+		t.Fatalf("manifest.json: %v: %s", err, files["manifest.json"])
+	}
+	if d := docker[0]; !slices.Equal(d.RepoTags, []string{name}) || d.Config != blob(oci.Config.Digest) || !slices.Equal(d.Layers, []string{blob(oci.Layers[0].Digest)}) {
+		t.Errorf("manifest.json %s", files["manifest.json"])
+	}
+	var index struct {
+		Manifests []struct {
+			Digest      string            `json:"digest"`
+			Annotations map[string]string `json:"annotations"`
+		} `json:"manifests"`
+	}
+	if err := json.Unmarshal(files["index.json"], &index); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"io.containerd.image.name": name, "org.opencontainers.image.ref.name": "abc"}
+	if len(index.Manifests) != 1 || index.Manifests[0].Digest != digest || fmt.Sprint(index.Manifests[0].Annotations) != fmt.Sprint(want) {
+		t.Errorf("index.json %s", files["index.json"])
 	}
 }
 

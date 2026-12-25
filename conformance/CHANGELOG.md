@@ -40,8 +40,9 @@ line of `go.work` to it.
   serves its claim endpoint in container mode, with a read-only root, no
   capability and the ports from 53 up open to its user, and `RunImage` waits
   for one started with no claim token to exit, and gives its status. The
-  image is handed to docker as its layout alone, under a name of the
-  harness's own, and removed with the instance. They need root and docker,
+  image is handed to docker under a name of the harness's own, as its layout
+  and the `manifest.json` docker's classic image store loads by, whether or
+  not the archive has one, and removed with the instance. They need root and docker,
   and a host without docker is an error that says so;
   `target.Declared.Containers` says that the attachment can start one here.
   The fixture release's relay logs `mode <mode>` when it starts, and
