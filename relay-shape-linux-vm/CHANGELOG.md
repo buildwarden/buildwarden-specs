@@ -10,3 +10,9 @@ directory adds the version it will be released as.
   its requirements `LINUXVM-<n>`, the schema of its manifest entry
   `v1.entry.schema.json`, and the suite that checks a release's entries and
   boots the one for the harness's own architecture.
+- `v0.1.0-dev.1` did not have LINUXVM-25: a launcher gives a machine that can
+  power itself off, by ACPI's S5 state on `amd64` and by PSCI 0.2 or later on
+  `arm64`. Nor did it say, as LINUXVM-22 does now, that a failed announcement
+  of the relay's upstream address does not stop a boot. Its case of LINUXVM-22
+  passed an image that resets the machine; it now asks for the kernel's own
+  line that it powers off, `reboot: Power down`.

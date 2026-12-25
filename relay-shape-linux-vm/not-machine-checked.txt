@@ -13,8 +13,11 @@ LINUXVM-17 A requirement of the launcher, which the suite does not run.
 LINUXVM-18 The harness's machine always has an entropy device, so whether the image waited for it is not seen.
 LINUXVM-19 The ports are bound for the build environment, which the suite does not run; the relay suites do, against a relay target. The harness's machine has no disk, so a boot shows that the image needs none.
 LINUXVM-21 A requirement of the launcher, which the suite does not run.
-# LINUXVM-22 is cited by a case, which does not see one part of it: that the reason is given
-# without the claim token. The boot it stops has no token to give; the image's builder tests
-# what its words' refusals say (in buildwarden-relay, appliance/init/src/keys.rs).
+# LINUXVM-22 is cited by a case, which boots with warden.claim_token missing and nothing else
+# wrong. So it does not see that the reason is given without the claim token, nor the other
+# causes of a stop: the image's builder tests what its words' refusals say (in
+# buildwarden-relay, appliance/init/src/keys.rs). Nor does it see that a failed announcement
+# of the upstream address does not stop a boot, which the builder tests too (boot.rs there).
 LINUXVM-23 A relay's exit after its claim is not something a claimant can ask for; the image's builder checks it (in buildwarden-relay, cargo xtask appliance check).
 LINUXVM-24 A requirement of the launcher, which the suite does not run.
+LINUXVM-25 A requirement of the launcher, which the suite does not run; the harness's own machine has a power-off, which LINUXVM-22's case sees the image use.

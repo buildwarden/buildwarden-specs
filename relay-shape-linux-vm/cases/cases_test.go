@@ -349,7 +349,7 @@ func TestBoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	off := attach.VMRun{Exit: "exit status 0", Console: []byte("init: warden.claim_token is not set\n")}
+	off := attach.VMRun{Exit: "exit status 0", Console: []byte("init: warden.claim_token is not set\nreboot: Power down\n")}
 	for _, c := range []struct {
 		name   string
 		change func(*booted)
@@ -365,6 +365,12 @@ func TestBoots(t *testing.T) {
 		{"powered off", func(b *booted) { b.run = off }, bootWithoutATokenPowersOff, ""},
 		{"still on", func(b *booted) { b.runErr = errors.New("still on") }, bootWithoutATokenPowersOff, "until the machine powers itself off: still on"},
 		{"answered first", func(b *booted) { b.run = off; b.run.Answered = true }, bootWithoutATokenPowersOff, "accepted a connection"},
+		// qemu's -no-reboot ends with 0 on a reset too; only the kernel's
+		// line tells it from the power-off that LINUXVM-22 asks for.
+		{"a reset", func(b *booted) {
+			b.run = off
+			b.run.Console = []byte("init: warden.claim_token is not set\nreboot: Restarting system\n")
+		}, bootWithoutATokenPowersOff, "other than by powering off"},
 		{"a kernel panic", func(b *booted) { b.run = off; b.run.Console = []byte("Kernel panic - not syncing") }, bootWithoutATokenPowersOff, "other than by powering off"},
 		{"a machine that was never made", func(b *booted) { b.run = off; b.run.Exit = "exit status 1" }, bootWithoutATokenPowersOff, "other than by powering off"},
 		{"powered off without saying why", func(b *booted) { b.run = off; b.run.Console = []byte("reboot: Power down\n") }, bootWithoutATokenPowersOff, "did not say on the console"},
