@@ -28,8 +28,9 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 | 6, the bootstrap config | [`bootstrap-config`](bootstrap-config/v1.md) | `BOOTCFG` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/bootstrap-config/v0.1.0); `v0.2.0` is next |
 | 8, the relay's release forms | [`relay-release-forms`](relay-release-forms/v1.md) | `FORM` | Not yet released |
 | 8, the shape `linux-vm/v1` of a release | [`relay-shape-linux-vm`](relay-shape-linux-vm/v1.md) | `LINUXVM` | Not yet released |
+| 8, the shape `hyperv-vm/v1` of a release | [`relay-shape-hyperv-vm`](relay-shape-hyperv-vm/v1.md) | `HYPERVVM` | Not yet released |
 
-`conformance/` is not a specification: it is the harness the eight suites share,
+`conformance/` is not a specification: it is the harness the nine suites share,
 a Go module released under its own tags `conformance/vX.Y.Z`, with no
 requirements and no binaries of its own.
 
@@ -49,8 +50,9 @@ name `driver-contract/` is reserved for the driver contract (seam 9).
 
 The releases of
 [buildwarden-relay](https://github.com/buildwarden/buildwarden-relay)
-implement `relay-release-forms`, and `relay-shape-linux-vm` (release) from the
-first one that carries its Linux VM image. The Go relay's releases predate
+implement `relay-release-forms`, and `relay-shape-linux-vm` and
+`relay-shape-hyperv-vm` (release) from the first one that carries its Linux VM
+image and its Hyper-V disk. The Go relay's releases predate
 `relay-release-forms`, and its document lists how they differ (Known
 divergences).
 
@@ -385,7 +387,7 @@ named so in the table and nothing is run against it.
 
 ## Working here
 
-The eight specifications' modules and the harness's form one workspace, `go.work`, whose `replace` line names
+The nine specifications' modules and the harness's form one workspace, `go.work`, whose `replace` line names
 the harness version in progress, the one at the head of
 `conformance/CHANGELOG.md`.
 
