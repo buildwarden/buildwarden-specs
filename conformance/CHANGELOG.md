@@ -7,6 +7,16 @@ line of `go.work` to it.
 
 ## v0.3.0
 
+- A release's binary is started in container mode, on loopback with
+  `--build-if=lo` and never claimed, as a process of this host with the
+  harness's privileges, and no longer in host mode in the Linux sandbox:
+  `attach.Release.StartHost` and `RunHost` are `StartBinary` and `RunBinary`,
+  `attach.Omissions` is `mode`, `claim-addr`, `build-if` and `token`, and
+  `target.Declared.HostBinary` is `Binary`. `Launches` is removed, since every
+  host can start its own platform's binary. A command no longer re-runs itself
+  in a user namespace for a release; the boot of a release's VM stays in the
+  sandbox and needs root, as before. The fixture releases' binary runs
+  container and vm mode only.
 - The harness's relay takes the claim's `trailing_download_timeout_seconds`
   (`relay-claim` CLAIM-57, `relay-guest-api` GUEST-61):
   `relay.Claim.TrailingDownloadTimeout`, and
@@ -138,10 +148,7 @@ line of `go.work` to it.
   binary is statically linked. It holds no digest of anyone's release.
 - `attach.Release` is the attachment of a release, which `runner.T.Release`
   gives a case: its source's files, and starts of its binary for this host
-  in host mode on the launch interface, in the Linux sandbox as an exec
-  relay is started, or, to be refused, without one of its values. The
-  command re-runs itself in a user namespace for a release as for an exec
-  relay.
+  on the launch interface, or, to be refused, without one of its values.
 - `release/fixture` writes the in-process fixture releases, one that
   conforms and one for each fault the suite's cases look for, around the
   binary `release/fixture/fixturerelay`, the harness's relay stand-in on the
@@ -165,9 +172,7 @@ line of `go.work` to it.
   `400` and `claim refused: `, and stays claimable. `inprocess`'s host-mode
   relay is started with, and states, `inprocess.Segment`, and the relay
   role gains the configuration `host-without-segment`
-  (`inprocess.HostWithoutSegment`), started with none. The fixture
-  releases' binary has the stand-in's build side in host mode, started with
-  no segment (`relay-release-forms` FORM-28).
+  (`inprocess.HostWithoutSegment`), started with none.
 - A relay target's command line may hold `{build_if}`, the name of the
   relay's end of its `ip` build link, which the sandbox reserves with the
   instance and creates before the relay is claimed; the exec and oci

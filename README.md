@@ -127,10 +127,12 @@ These hold in every specification directory.
   role `release`, is files and not a running component: its file has no
   `os`, no launcher and no launcher's table, only `[release]`, whose `source`
   is the release's base location or its manifest, an `https` URL or a path;
-  the harness starts the release's binary for its own host itself, in the
-  Linux sandbox, on the binary's launch interface, and boots a VM of a
-  shape's files there as a `qemu` relay's, which needs what that one does:
-  root, and qemu for the host's architecture. It names no
+  the harness starts the release's binary for its own host itself, in
+  container mode on the binary's launch interface, as a process of the host
+  with the harness's own privileges, on loopback, and never claims it; and it
+  boots a VM of a shape's files in the Linux sandbox as a `qemu` relay's,
+  which needs what that one does: root, and qemu for the host's
+  architecture. It names no
   specification and no version, and a release's file names no producer and
   no digest. A key the format does not name is an error. Command lines
   hold placeholders, `{claim}`, `{token}`, for a relay on an `ip` link

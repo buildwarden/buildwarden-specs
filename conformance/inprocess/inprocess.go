@@ -341,8 +341,7 @@ func Configurations(role string) []Configuration {
 // Release is an attachment of the fixture release with fault f, written to
 // a directory of its own that closing the attachment removes. Its binary is
 // built for this host and started as a process of it, its claim endpoint
-// on loopback, where the command's launcher would start it in the Linux
-// sandbox.
+// on loopback, as the command starts a release's.
 func Release(f fixture.Fault) (attach.Release, error) {
 	dir, err := os.MkdirTemp("", "bw-conformance-fixture-release-")
 	if err != nil {

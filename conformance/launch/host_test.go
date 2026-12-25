@@ -3,9 +3,11 @@ package launch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -13,7 +15,6 @@ import (
 	"time"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
-	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 	"github.com/buildwarden/buildwarden-specs/conformance/upstream"
 )
@@ -222,21 +223,65 @@ address_by_launcher = true
 	}
 }
 
-// The darwin start runs the fixture relay as a process of this host on any
-// Unix host: its claim endpoint on loopback, its frame socket as its
-// descriptor 3, and the networks of its sides.
-func TestHostRelayStartsTheFixtureRelay(t *testing.T) {
+// hostRelayEnv makes the test binary a host-mode relay (standInHostRelay).
+const hostRelayEnv = "BW_LAUNCH_HOST_RELAY"
+
+// standInHostRelay is the test binary run as a host-mode relay that serves no
+// claim: it takes --fd as such a relay does, an inherited datagram socket
+// without which it refuses to start, listens at --claim-addr, and ends when
+// it is interrupted. It returns its exit status. The fixture releases' binary
+// cannot stand here, since a release has no host mode.
+func standInHostRelay(args []string) int {
+	var claim, fd string
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, "--claim-addr="); ok {
+			claim = v
+		}
+		if v, ok := strings.CutPrefix(a, "--fd="); ok {
+			fd = v
+		}
+	}
+	if fd != "3" {
+		fmt.Fprintln(os.Stderr, "stand-in: --fd=3 is missing")
+		return 2
+	}
+	frames, err := net.FileConn(os.NewFile(3, "frames"))
+	if err != nil || frames.LocalAddr().Network() != "unixgram" {
+		fmt.Fprintf(os.Stderr, "stand-in: --fd=3 is not a frame socket: %v\n", err)
+		return 2
+	}
+	ln, err := net.Listen("tcp", claim)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "stand-in:", err)
+		return 1
+	}
+	defer func() { _ = ln.Close() }()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt)
+	<-stop
+	return 0
+}
+
+// The darwin start runs a host-mode relay, the test binary standing in for
+// one, as a process of this host on any Unix host: its claim endpoint on
+// loopback, its frame socket as its descriptor 3, and the networks of its
+// sides.
+func TestHostRelayStartsARelay(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no frame socket to give a relay")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	bin, err := fixture.Binary(ctx, fixture.None)
+	bin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(fixture.Cleanup)
-	a, err := newHostRelay(hostTarget(t, bin), allUpstream, redirected)
+	standIn := func() target.File {
+		f := hostTarget(t, bin)
+		f.Exec.Env[helperEnv], f.Exec.Env[hostRelayEnv] = "1", "1"
+		return f
+	}
+	a, err := newHostRelay(standIn(), allUpstream, redirected)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +324,7 @@ func TestHostRelayStartsTheFixtureRelay(t *testing.T) {
 	}
 
 	// A relay that exits at once is a start error that carries its output.
-	f := hostTarget(t, bin)
+	f := standIn()
 	f.Exec.Argv = f.Exec.Argv[:len(f.Exec.Argv)-1]
 	bad := &hostRelay{f: f}
 	if _, err := bad.Start(ctx, attach.Params{}); err == nil || !strings.Contains(err.Error(), "exited before it served its claim endpoint") || !strings.Contains(err.Error(), "--fd") {

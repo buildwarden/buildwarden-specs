@@ -53,17 +53,14 @@ type Declared struct {
 	Capture    bool
 	ReadBack   bool
 
-	// HostBinary and Launches are a release's: HostBinary is the name of
-	// the release's file of a binary for this host's platform whose entry
-	// lists the mode host, as its manifest states it, or empty when it has
-	// none; Launches says that the attachment can start a binary on this
-	// host. The launch cases need both.
-	HostBinary string
-	Launches   bool
+	// Binary is a release's: the name of its file of a binary for this
+	// host's platform whose entry lists the mode container, as its manifest
+	// states it, or empty when it has none. The launch cases need it.
+	Binary string
 	// Shapes are the shape entries of the release's manifest, and Boots says
 	// that the attachment can boot a VM of the release's files on this host.
 	// ManifestUnread says that the manifest could not be read or decoded, so
-	// that HostBinary and Shapes say nothing: a case that goes by them runs
+	// that Binary and Shapes say nothing: a case that goes by them runs
 	// all the same, and fails with the reason, rather than be not applicable.
 	Shapes         []ReleaseShape
 	Boots          bool

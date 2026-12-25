@@ -87,8 +87,8 @@
 // Its source is an https URL or a path, relative to the file's directory,
 // of the release's base location, the directory or URL that holds its
 // relay-release.json, or of the manifest itself (relay-release-forms). The
-// harness starts the release's binary for this host itself, in the Linux
-// sandbox, on the binary's launch interface.
+// harness starts the release's binary for this host itself, as a process of
+// it, on the binary's launch interface.
 //
 // A key the format does not name is an error, so a misspelt key is never
 // silently left out.

@@ -147,7 +147,7 @@ func Write(ctx context.Context, dir string, f Fault) error {
 		return err
 	}
 	b := release.Binary{
-		OS: runtime.GOOS, Arch: runtime.GOARCH, Modes: []string{"host"}, MemoryMiB: 64,
+		OS: runtime.GOOS, Arch: runtime.GOARCH, Modes: []string{"container"}, MemoryMiB: 64,
 		File: release.File{Name: name, Size: size, SHA256: sum},
 	}
 	m := release.Manifest{
