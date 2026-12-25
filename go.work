@@ -11,6 +11,7 @@ use (
 	./relay-release-forms
 	./relay-shape-hyperv-vm
 	./relay-shape-linux-vm
+	./relay-shape-oci-image
 )
 
 // The harness version in progress, which is the version at the head of

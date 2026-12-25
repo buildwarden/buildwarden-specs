@@ -32,9 +32,15 @@ var ociClaim = netip.AddrPortFrom(netip.IPv4Unspecified(), sandbox.ClaimPort).St
 type sandboxRelay struct {
 	f  target.File
 	sb *sandbox.Sandbox
+	// options are further options of an oci relay's run command, before its
+	// image: none for a target file's, which has no key for them, and a
+	// shape's launcher's for a release's image (StartImage).
+	options []string
 }
 
-func newSandboxRelay(f target.File) (attach.Attachment, error) {
+// newSandboxRelay is the attachment of the relay f describes, whose oci run
+// command, when it has one, also takes options.
+func newSandboxRelay(f target.File, options ...string) (*sandboxRelay, error) {
 	if err := claimHeld(f); err != nil {
 		return nil, err
 	}
@@ -48,7 +54,7 @@ func newSandboxRelay(f target.File) (attach.Attachment, error) {
 			return nil, err
 		}
 	}
-	return &sandboxRelay{f: f, sb: sb}, nil
+	return &sandboxRelay{f: f, sb: sb, options: options}, nil
 }
 
 // runtimeRuns is an error, naming what is missing, unless the runtime an oci
@@ -125,7 +131,7 @@ func (a *sandboxRelay) Start(ctx context.Context, p attach.Params) (attach.Insta
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", a.f.Path, err)
 	}
-	in := &relayInstance{f: a.f, sb: sb, done: make(chan struct{})}
+	in := &relayInstance{f: a.f, sb: sb, options: a.options, done: make(chan struct{})}
 	if err := in.start(ctx, p); err != nil {
 		err = fmt.Errorf("%s: %w", a.f.Path, err)
 		if serr := in.Stop(); serr != nil {
@@ -142,6 +148,7 @@ func (a *sandboxRelay) Start(ctx context.Context, p attach.Params) (attach.Insta
 // relayInstance is one relay started in the sandbox.
 type relayInstance struct {
 	f        target.File
+	options  []string
 	sb       *sandbox.Instance
 	endpoint attach.Endpoint
 	cmd      *exec.Cmd
@@ -227,11 +234,12 @@ func execCommand(f target.File, v map[string]string) (argv, env []string, err er
 // foreground, so that its output is the relay's log; removed when it ends;
 // with no network of the runtime's, since the sandbox gives it its links; with
 // the image the runtime has, never one it pulls; with the sandbox's resolver
-// configuration as its /etc/resolv.conf; and with each variable of env by
-// name, its value in the runtime's own environment.
-func ociRun(o *target.OCI, name, resolvConf string, env, args []string) []string {
+// configuration as its /etc/resolv.conf; with options; and with each variable
+// of env by name, its value in the runtime's own environment.
+func ociRun(o *target.OCI, name, resolvConf string, env, args, options []string) []string {
 	out := []string{"run", "--rm", "--name", name, "--network", "none", "--pull", "never",
 		"--volume", resolvConf + ":/etc/resolv.conf:ro"}
+	out = append(out, options...)
 	for _, e := range env {
 		n, _, _ := strings.Cut(e, "=")
 		out = append(out, "--env", n)
@@ -279,7 +287,7 @@ func (in *relayInstance) startOCI(ctx context.Context) error {
 		return fmt.Errorf("oci.runtime %q: %w", o.Runtime, err)
 	}
 	name := in.sb.Names().Container
-	in.cmd = exec.Command(rt, ociRun(o, name, in.sb.ResolvConf(), env, args)...)
+	in.cmd = exec.Command(rt, ociRun(o, name, in.sb.ResolvConf(), env, args, in.options)...)
 	in.cmd.Env = append(os.Environ(), env...)
 	in.cmd.Stdout, in.cmd.Stderr = &in.log, &in.log
 	in.phases.run = time.Now()

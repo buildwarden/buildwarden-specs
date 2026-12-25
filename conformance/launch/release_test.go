@@ -59,6 +59,11 @@ func TestReleaseDeclares(t *testing.T) {
 			if !slices.Equal(d.Shapes, tt.shapes) || d.ManifestUnread != tt.unread || d.Boots != boots {
 				t.Errorf("%s, sandboxed %v: %+v, unread %v, boots %v", tt.name, sandboxed, d.Shapes, d.ManifestUnread, d.Boots)
 			}
+			// Whether docker is there is not declared: its absence fails the
+			// case that starts an image, and says so.
+			if d.Containers != (sandboxed && runtime.GOOS == "linux") {
+				t.Errorf("%s, sandboxed %v: containers %v", tt.name, sandboxed, d.Containers)
+			}
 			if err := r.Close(); err != nil {
 				t.Error(err)
 			}

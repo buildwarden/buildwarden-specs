@@ -84,7 +84,13 @@ func Attach(f target.File) (attach.Attachment, error) {
 	case f.Launcher == "vz":
 		return newVZRelay(f)
 	case f.Role == "relay" && f.Launcher != "external":
-		return newSandboxRelay(f)
+		// Not returned as it is: a nil *sandboxRelay would be an attachment
+		// that is not nil.
+		a, err := newSandboxRelay(f)
+		if err != nil {
+			return nil, err
+		}
+		return a, nil
 	case f.Launcher == "oci":
 		return nil, fmt.Errorf("%s: the oci launcher for a collector is %w", f.Path, ErrNotBuilt)
 	case f.Role == "collector" && f.Collector.Attachment == "listens":

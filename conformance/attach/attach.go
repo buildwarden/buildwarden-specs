@@ -168,6 +168,21 @@ type Release interface {
 	// It is an error when the VM is still on at the start limit, after which
 	// it was killed.
 	RunVM(ctx context.Context, vm VM) (VMRun, error)
+	// StartImage starts a container of the image in the release's file
+	// archive, an OCI image layout, in the Linux sandbox and as the oci
+	// launcher starts a relay's image, in container mode with a claim token
+	// of the attachment's, and returns once it serves its claim endpoint:
+	// the instance, and the network that is both the claimant's side and
+	// the relay's upstream. The image is loaded into docker under a name of
+	// the harness's own and removed again when the instance stops. The
+	// caller stops the instance.
+	StartImage(ctx context.Context, archive string) (Instance, Network, error)
+	// RunImage starts a container of the image in the release's file
+	// archive as StartImage does, but with no claim token and on no
+	// network, and waits for it to exit. It returns the relay's exit status
+	// and its log, or an error when the container never ran or did not exit
+	// within the launch package's RefuseLimit, after which it was removed.
+	RunImage(ctx context.Context, archive string) (status int, log []byte, err error)
 }
 
 // VM is a virtual machine made of a release's files, as a shape's document

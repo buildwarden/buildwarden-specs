@@ -41,6 +41,8 @@ var hostLink = &target.BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", G
 // this host either way: it must exit before it serves anything (FORM-29).
 // A VM of the release's files is booted as the qemu launcher boots a relay's
 // VM image, when sandboxed only, on this host's architecture.
+// A container of an image among its files is started as the oci launcher
+// starts a relay's image, when sandboxed only (image.go).
 type releaseAttachment struct {
 	name      string
 	src       *release.Source
@@ -72,6 +74,9 @@ func NewRelease(name, source, dir string, sandboxed bool) (attach.Release, error
 		a.declared.Launches = runtime.GOOS == "linux"
 		_, known := machines[runtime.GOARCH]
 		a.declared.Boots = a.declared.Launches && known
+		// docker is looked for when an image is started, so that a host
+		// without it fails the case that needs it, and says so.
+		a.declared.Containers = a.declared.Launches
 	} else {
 		a.declared.Launches = runtime.GOOS != "windows"
 	}

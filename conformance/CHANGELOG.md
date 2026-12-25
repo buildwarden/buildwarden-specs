@@ -1,6 +1,6 @@
 # Changelog
 
-The harness the eight specifications' suites share, released as the tags
+The harness the ten specifications' suites share, released as the tags
 `conformance/vX.Y.Z`. The newest version comes first. A change to this
 directory adds the version it will be released as, and raises the `replace`
 line of `go.work` to it.
@@ -23,6 +23,19 @@ line of `go.work` to it.
   that serves its claim endpoint, and `RunVM` waits for one that is to power
   itself off (`attach.VM`, `attach.VMRun`). They need root and qemu for the
   host's architecture, and say which package has it.
+- A release's attachment starts a container of an image among the release's
+  files, an OCI image layout in a tar file, as `relay-shape-oci-image` has a
+  launcher start it, in the Linux sandbox and as the `oci` launcher starts a
+  relay's image, with docker: `attach.Release.StartImage` returns one that
+  serves its claim endpoint in container mode, with a read-only root, no
+  capability and the ports from 53 up open to its user, and `RunImage` waits
+  for one started with no claim token to exit, and gives its status. The
+  image is handed to docker as its layout alone, under a name of the
+  harness's own, and removed with the instance. They need root and docker,
+  and a host without docker is an error that says so;
+  `target.Declared.Containers` says that the attachment can start one here.
+  The fixture release's relay logs `mode <mode>` when it starts, and
+  `fixture.Image` writes an image of it.
 - A release's attachment declares the shapes of its manifest
   (`target.Declared.Shapes`), whether it can boot one on this host
   (`Boots`), and that its manifest could not be read (`ManifestUnread`).
