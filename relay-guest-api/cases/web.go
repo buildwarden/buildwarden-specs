@@ -64,6 +64,9 @@ type webOpts struct {
 	// harness's origin CA, and noRoots sends it null: no upstream roots.
 	upstreamCA []string
 	noRoots    bool
+	// trailing is the claim's trailing_download_timeout_seconds, which is
+	// left out where it is 0.
+	trailing int64
 }
 
 // startWeb starts a fresh relay and the default world, claims it as o
@@ -77,7 +80,7 @@ func startWeb(t *runner.T, o webOpts) *web {
 	}
 	cfg := claimant.Config{
 		CollectorToken: o.form.Token, UpstreamDNS: r.listed(),
-		UpstreamCACerts: roots,
+		UpstreamCACerts: roots, TrailingDownloadTimeout: o.trailing,
 	}
 	if l := r.d.BuildLink; l != nil {
 		cfg.BuildLink = &claimant.BuildLink{Prefix: l.Prefix, Relay: l.Relay, Guest: l.Guest}

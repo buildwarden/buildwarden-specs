@@ -429,6 +429,11 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 		{`{` + tu + `,"build_timeout_seconds":1.5}`, "invalid claim: build_timeout_seconds is not a positive integer"},
 		{`{` + tu + `,"build_timeout_seconds":"60"}`, "invalid claim: build_timeout_seconds is not a positive integer"},
 		{`{` + tu + `,"build_timeout_seconds":99999999999999999999}`, "invalid claim: build_timeout_seconds 99999999999999999999 is larger"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":-2}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":1.5}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":"30"}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":true}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":9223372036854775808}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
 		{`{` + tu + `,"environment":"x"}`, "invalid claim: "},
 		{`{` + tu + `,"environment":{"payload":"e30","metadata":"oA=="}}`, "invalid claim: "},
 		{`{` + tu + `,"environment":{"payload":"e3\n0=","metadata":"oA=="}}`, "invalid claim: "},
@@ -818,7 +823,8 @@ func (b *blocking) Read(p []byte) (int, error) {
 
 // TestCompleteWaitsForOutputs: an artifact still streaming when the build
 // completes is answered before the completion is sent, and a refused one
-// leaves no open channel.
+// leaves no open channel. The claim has the relay wait for it (CLAIM-57):
+// without the field it is cut off, as TestCompleteCutsOff checks.
 func TestCompleteWaitsForOutputs(t *testing.T) {
 	t.Parallel()
 	fx := newRelay(t, Config{})
@@ -828,7 +834,7 @@ func TestCompleteWaitsForOutputs(t *testing.T) {
 		}
 		return 0
 	})
-	tun, rep, err := fx.cl.Session(ctx(t), coll, claimant.Config{UpstreamDNS: upDNS()})
+	tun, rep, err := fx.cl.Session(ctx(t), coll, claimant.Config{UpstreamDNS: upDNS(), TrailingDownloadTimeout: -1})
 	expect(t, rep, err, 200, "{")
 	defer tun.Close()
 	s, err := fx.r.Session(ctx(t))
@@ -889,6 +895,69 @@ func TestCompleteWaitsForOutputs(t *testing.T) {
 	}
 	if got := coll.Artifacts(); string(got["slow"]) != "slow" || len(got) != 1 {
 		t.Errorf("artifacts %v", got)
+	}
+}
+
+// TestCompleteCutsOff: an artifact still streaming when the wait at the
+// completion is over, which is at once without the claim's field, is cut
+// off. The completion does not wait for it, and the ledger holds its open
+// record and no close (GUEST-61). While the relay waits, no new exchange is
+// opened.
+func TestCompleteCutsOff(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []int64{0, 1} {
+		t.Run(fmt.Sprintf("a wait of %d s", limit), func(t *testing.T) {
+			t.Parallel()
+			fx := newRelay(t, Config{})
+			coll := collector.New(collector.Form{ServesAfterCompletion: true}, nil)
+			tun, rep, err := fx.cl.Session(ctx(t), coll, claimant.Config{UpstreamDNS: upDNS(), TrailingDownloadTimeout: limit})
+			expect(t, rep, err, 200, "{")
+			defer tun.Close()
+			s, err := fx.r.Session(ctx(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := ctx(t)
+			body := &blocking{release: make(chan struct{}), r: strings.NewReader("slow")}
+			defer close(body.release)
+			streamed := make(chan error, 1)
+			go func() {
+				_, _, err := s.Artifact(c, artReq, "slow", body)
+				streamed <- err
+			}()
+			for index(coll.Requests(), "/v1/artifacts/slow") < 0 {
+				time.Sleep(10 * time.Millisecond)
+			}
+			began := time.Now()
+			completed := make(chan error, 1)
+			go func() {
+				_, err := s.Complete(c, Completion{})
+				completed <- err
+			}()
+			for !s.Completed() {
+				time.Sleep(time.Millisecond)
+			}
+			if _, err := s.Exchange(c, Exchange{Request: getReq, Status: 200, ResponseHeader: respHeader}); !errors.Is(err, ErrCompleted) {
+				t.Errorf("an exchange after the completion: %v, want ErrCompleted", err)
+			}
+			if err := <-streamed; !errors.Is(err, ErrCutOff) {
+				t.Errorf("the artifact in progress: %v, want ErrCutOff", err)
+			}
+			if err := <-completed; err != nil {
+				t.Fatal(err)
+			}
+			if d := time.Since(began); d < time.Duration(limit)*time.Second {
+				t.Errorf("the relay waited %s, less than its %d s", d, limit)
+			}
+			data, _, _ := coll.Ledger()
+			l, err := ledger.Verify(data, s.PublicKey())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(l.Unclosed) != 1 || len(coll.Artifacts()) != 0 {
+				t.Errorf("channels %v left open and %d artifacts stored, want the artifact's channel alone and none", l.Unclosed, len(coll.Artifacts()))
+			}
+		})
 	}
 }
 

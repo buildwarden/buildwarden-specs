@@ -53,7 +53,7 @@
       "post": {
         "operationId": "exit",
         "summary": "Complete the build with its exit code",
-        "description": "Ends the ledger, sends it to the collector, then sends the collector the completion; terminal (GUEST-55).",
+        "description": "Waits for the exchanges in progress as the claim says (GUEST-61), ends the ledger, sends it to the collector, then sends the collector the completion; terminal (GUEST-55).",
         "x-requirements": [
           "GUEST-21",
           "GUEST-22",
