@@ -1,0 +1,28 @@
+# The requirements of relay-shape-hyperv-vm/v1.md that no case of its suite checks, one to a
+# line: the identifier, a space and the reason (see the README's conventions). The suite reads a
+# release's files and boots nothing: no host of the harness has Hyper-V, and the image boots
+# nowhere else.
+HYPERVVM-4 How the disk's boot file carries the relay is the release's own, so the suite cannot find it there; the release's builder holds it (in buildwarden-relay, cargo xtask release manifest, by the digest its contents file gives, and cargo xtask appliance check -platform hyperv).
+HYPERVVM-5 A requirement of the launcher, which the suite does not run; the suite itself reads no contents.
+HYPERVVM-6 A requirement of the launcher, which the suite does not run.
+HYPERVVM-7 A requirement of the launcher, which the suite does not run.
+HYPERVVM-8 A requirement of the launcher, which the suite does not run.
+HYPERVVM-9 A requirement of the launcher, which the suite does not run.
+HYPERVVM-10 A requirement of the launcher, which the suite does not run.
+HYPERVVM-11 A requirement of the launcher, which the suite does not run.
+HYPERVVM-12 A requirement of the launcher, which the suite does not run.
+HYPERVVM-13 A requirement of the launcher, which the suite does not run.
+HYPERVVM-14 A requirement of the booted image, which the suite does not boot.
+HYPERVVM-15 A requirement of the booted image, which the suite does not boot.
+HYPERVVM-16 A requirement of the booted image, which the suite does not boot; the image's builder checks its firewall's rules (in buildwarden-relay, cargo xtask appliance check-firewall).
+HYPERVVM-17 A requirement of the launcher, which the suite does not run; the relay's refusal of a claim without a build_link is relay-claim's CLAIM-38, which that suite checks against a relay target.
+HYPERVVM-18 A requirement of the launcher, which the suite does not run.
+HYPERVVM-19 A requirement of the booted image, which the suite does not boot.
+HYPERVVM-20 A requirement of the booted image, which the suite does not boot.
+HYPERVVM-21 A requirement of the booted image, which the suite does not boot.
+HYPERVVM-22 A requirement of the booted image, which the suite does not boot.
+HYPERVVM-23 A requirement of the launcher, which the suite does not run.
+HYPERVVM-24 A requirement of the booted image, which the suite does not boot; the image's builder tests what a seed's refusals say (in buildwarden-relay, appliance/init/src/seed.rs and keys.rs).
+HYPERVVM-25 A requirement of the booted image, which the suite does not boot.
+HYPERVVM-26 A requirement of the booted image, which the suite does not boot.
+HYPERVVM-27 A requirement of the launcher and of the booted image, neither of which the suite runs; the image's builder tests a seed at the limit and one over it (in buildwarden-relay, appliance/init/src/seed.rs).
