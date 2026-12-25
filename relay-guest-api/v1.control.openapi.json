@@ -135,7 +135,7 @@
       "post": {
         "operationId": "complete",
         "summary": "Complete the build with its exit code",
-        "description": "As http://artifacts/exit; terminal (GUEST-55).",
+        "description": "As http://artifacts/exit, its wait for the exchanges in progress included (GUEST-61); terminal (GUEST-55).",
         "x-requirements": [
           "GUEST-39",
           "GUEST-21",

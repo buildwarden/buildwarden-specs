@@ -6,6 +6,21 @@ it will be released as.
 
 ## v0.2.0
 
+- GUEST-61 is new: at the completion the relay stops taking requests it
+  would record, waits for the exchanges in progress as the claim's
+  `trailing_download_timeout_seconds` says (`relay-claim` v0.2.0, CLAIM-57),
+  and cuts off those it has not recorded whole by then, which without the
+  field is at once: their connection closes before the response's end, and
+  the ledger holds their open record and no closing one. A completion made
+  again during the wait is answered only once the first has been sent to the
+  collector. GUEST-21 and GUEST-39 end the ledger
+  after it, GUEST-55 excepts the rest of the exchanges it waits for, and
+  GUEST-20 counts the wait as activity. The Go relay does not meet it (Known
+  divergences, G3). New cases: a download still running at the completion,
+  without the field, with a limit it ends within and one it does not, and
+  with -1; an artifact still being stored; a new request, and a completion made again,
+  during the wait; and a wait with nothing in progress. The suite needs the harness at
+  `conformance/v0.3.0-dev.8`.
 - GUEST-43: the relay verifies an upstream against the roots of the
   claim's `upstream_ca_certs` and no others, and with `null` opens no
   upstream TLS connection at all, the `https:` absolute form on port 80
