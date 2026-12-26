@@ -62,6 +62,11 @@ func TestReleaseDeclares(t *testing.T) {
 			if !slices.Equal(d.Shapes, tt.shapes) || d.ManifestUnread != tt.unread || d.Boots != boots {
 				t.Errorf("%s, sandboxed %v: %+v, unread %v, boots %v", tt.name, sandboxed, d.Shapes, d.ManifestUnread, d.Boots)
 			}
+			// Whether docker is there is not declared: its absence fails the
+			// case that starts an image, and says so.
+			if d.Containers != (sandboxed && runtime.GOOS == "linux") {
+				t.Errorf("%s, sandboxed %v: containers %v", tt.name, sandboxed, d.Containers)
+			}
 			if err := r.Close(); err != nil {
 				t.Error(err)
 			}
@@ -97,7 +102,10 @@ func TestReleaseStartsBinary(t *testing.T) {
 		if ap, err := netip.ParseAddrPort(ep.Address); err != nil || !ap.Addr().IsLoopback() {
 			t.Errorf("sandboxed %v: the claim endpoint is at %q, want an address of loopback", sandboxed, ep.Address)
 		}
-		if !strings.Contains(string(in.Log()), "container mode") {
+		// The fixture's log says "mode container", the words of
+		// relay-shape-oci-image's OCIIMAGE-14: the check is still that the
+		// binary was started in container mode.
+		if !strings.Contains(string(in.Log()), "mode container") {
 			t.Errorf("sandboxed %v: the binary was not started in container mode: %s", sandboxed, in.Log())
 		}
 		c := &http.Client{Transport: &http.Transport{DialContext: n.Dial}}

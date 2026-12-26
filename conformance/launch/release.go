@@ -37,7 +37,9 @@ const buildIf = "lo"
 // started, to serve or to be refused, as a process of this host with this
 // process's privileges and its claim endpoint on loopback. A VM of the
 // release's files is booted as the qemu launcher boots a relay's VM image,
-// in the Linux sandbox alone, on this host's architecture.
+// in the Linux sandbox alone, on this host's architecture. A container of an
+// image among its files is started as the oci launcher starts a relay's
+// image, in the Linux sandbox alone too (image.go).
 type releaseAttachment struct {
 	name     string
 	src      *release.Source
@@ -47,7 +49,8 @@ type releaseAttachment struct {
 
 // NewRelease makes the attachment of the release at source, an https URL or
 // a path relative to dir, as a release target names it. When sandboxed it
-// boots a VM of the release's files, on Linux only.
+// boots a VM of the release's files and starts a container of an image among
+// them, on Linux only.
 func NewRelease(name, source, dir string, sandboxed bool) (attach.Release, error) {
 	src, err := release.Open(source, dir)
 	if err != nil {
@@ -65,6 +68,9 @@ func NewRelease(name, source, dir string, sandboxed bool) (attach.Release, error
 		a.declared.Launcher = "exec"
 		_, known := machines[runtime.GOARCH]
 		a.declared.Boots = runtime.GOOS == "linux" && known
+		// docker is looked for when an image is started, so that a host
+		// without it fails the case that needs it, and says so.
+		a.declared.Containers = runtime.GOOS == "linux"
 	}
 	// The release declares its platforms in its manifest. One the harness
 	// cannot read declares none, and the case that reads it says why.

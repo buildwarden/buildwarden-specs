@@ -65,6 +65,11 @@ type Declared struct {
 	Shapes         []ReleaseShape
 	Boots          bool
 	ManifestUnread bool
+	// Containers says that the attachment can start a container of an
+	// image among the release's files on this host: in the Linux sandbox,
+	// with docker, whose absence is then an error and not a reason for a
+	// case to be not applicable.
+	Containers bool
 
 	// FreshInstances says that the harness can have a fresh instance for
 	// each case that ends one. Without it the target is one instance, and

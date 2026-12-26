@@ -57,7 +57,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "fixturerelay: %s mode, serving the claim endpoint at %s\n", v.mode, r.Claim().Address)
+	// The words "mode <mode>" are those a shape's document has a relay log
+	// when it starts, as relay-shape-oci-image's OCIIMAGE-14.
+	fmt.Fprintf(os.Stderr, "fixturerelay: mode %s, serving the claim endpoint at %s\n", v.mode, r.Claim().Address)
 	select {
 	case <-ctx.Done():
 	case <-r.Done():

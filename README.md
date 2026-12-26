@@ -29,8 +29,9 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 | 8, the relay's release forms | [`relay-release-forms`](relay-release-forms/v1.md) | `FORM` | Not yet released |
 | 8, the shape `linux-vm/v1` of a release | [`relay-shape-linux-vm`](relay-shape-linux-vm/v1.md) | `LINUXVM` | Not yet released |
 | 8, the shape `hyperv-vm/v1` of a release | [`relay-shape-hyperv-vm`](relay-shape-hyperv-vm/v1.md) | `HYPERVVM` | Not yet released |
+| 8, the shape `oci-image/v1` of a release | [`relay-shape-oci-image`](relay-shape-oci-image/v1.md) | `OCIIMAGE` | Not yet released |
 
-`conformance/` is not a specification: it is the harness the nine suites share,
+`conformance/` is not a specification: it is the harness the ten suites share,
 a Go module released under its own tags `conformance/vX.Y.Z`, with no
 requirements and no binaries of its own.
 
@@ -50,9 +51,9 @@ name `driver-contract/` is reserved for the driver contract (seam 9).
 
 The releases of
 [buildwarden-relay](https://github.com/buildwarden/buildwarden-relay)
-implement `relay-release-forms`, and `relay-shape-linux-vm` and
-`relay-shape-hyperv-vm` (release) from the first one that carries its Linux VM
-image and its Hyper-V disk. The Go relay's releases predate
+implement `relay-release-forms`, and `relay-shape-linux-vm`,
+`relay-shape-hyperv-vm` and `relay-shape-oci-image` (release) from the first
+one that carries its Linux VM image, its Hyper-V disk and its container image. The Go relay's releases predate
 `relay-release-forms`, and its document lists how they differ (Known
 divergences).
 
@@ -129,10 +130,13 @@ These hold in every specification directory.
   is the release's base location or its manifest, an `https` URL or a path;
   the harness starts the release's binary for its own host itself, in
   container mode on the binary's launch interface, as a process of the host
-  with the harness's own privileges, on loopback, and never claims it; and it
+  with the harness's own privileges, on loopback, and never claims it; it
   boots a VM of a shape's files in the Linux sandbox as a `qemu` relay's,
   which needs what that one does: root, and qemu for the host's
-  architecture. It names no
+  architecture; and it starts a container of a shape's image there as an
+  `oci` relay's, with docker and root: it hands docker the image under
+  a name of its own, in a form each of docker's image stores loads, and
+  removes the image and the container after. It names no
   specification and no version, and a release's file names no producer and
   no digest. A key the format does not name is an error. Command lines
   hold placeholders, `{claim}`, `{token}`, for a relay on an `ip` link
@@ -387,7 +391,7 @@ named so in the table and nothing is run against it.
 
 ## Working here
 
-The nine specifications' modules and the harness's form one workspace, `go.work`, whose `replace` line names
+The ten specifications' modules and the harness's form one workspace, `go.work`, whose `replace` line names
 the harness version in progress, the one at the head of
 `conformance/CHANGELOG.md`.
 

@@ -1,0 +1,11 @@
+# The requirements of relay-shape-oci-image/v1.md that no case of its suite checks, one to a
+# line: the identifier, a space and the reason (see the README's conventions).
+OCIIMAGE-6 A requirement of the launcher, which the suite does not run; the suite's own start hands docker the layout alone, under a name of its own.
+OCIIMAGE-7 A requirement of the launcher, which the suite does not run; the suite starts the archive of its own architecture and never pulls.
+OCIIMAGE-8 A requirement of the launcher, which the suite does not run: the suite starts the image as this says, and holds no launcher to it.
+OCIIMAGE-10 A requirement of the launcher, which the suite does not run: the sandbox gives the container its links as an oci relay target's.
+OCIIMAGE-11 The ports are bound for the build environment, which the suite does not run; the relay suites do, against a relay target of the image. The suite's start gives no capability and opens the ports from 53 up, as this says.
+OCIIMAGE-12 What the relay writes during a build is not seen from one claim; the suite's start has a read-only root and no writable volume, and the relay's invariants (no filesystem) are its builder's to check.
+OCIIMAGE-13 A requirement of the launcher, which the suite does not run.
+OCIIMAGE-15 A requirement of the launcher, which the suite does not run; the suite keeps the container's output and shows it with a failure.
+OCIIMAGE-16 A requirement of the launcher, which the suite does not run; the suite's start has no restart and removes the container when it ends.

@@ -73,7 +73,7 @@ func TestExecCommand(t *testing.T) {
 
 func TestOCIRun(t *testing.T) {
 	f := parse(t, ociRelay)
-	got := ociRun(f.OCI, "bw-conformance-7-3", "/sandbox/resolv.conf", []string{"WARDEN_CLAIM_TOKEN=tok"}, []string{"-claim-addr", ociClaim})
+	got := ociRun(f.OCI, "bw-conformance-7-3", "/sandbox/resolv.conf", []string{"WARDEN_CLAIM_TOKEN=tok"}, []string{"-claim-addr", ociClaim}, nil)
 	want := []string{
 		"run", "--rm", "--name", "bw-conformance-7-3", "--network", "none", "--pull", "never",
 		"--volume", "/sandbox/resolv.conf:/etc/resolv.conf:ro",
@@ -82,6 +82,14 @@ func TestOCIRun(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("ociRun =\n%q\nwant\n%q", got, want)
+	}
+	// A shape's launcher's options go after the harness's own and before
+	// the image, so that they cannot be taken for the relay's arguments.
+	got = ociRun(f.OCI, "n", "/r", nil, []string{"-x"}, []string{"--read-only"})
+	want = []string{"run", "--rm", "--name", "n", "--network", "none", "--pull", "never",
+		"--volume", "/r:/etc/resolv.conf:ro", "--read-only", "buildwarden-relay:conformance", "-x"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ociRun with options =\n%q\nwant\n%q", got, want)
 	}
 	if got := ociInspect("n"); !slices.Equal(got, []string{"inspect", "--format", "{{.State.Pid}}", "n"}) {
 		t.Errorf("ociInspect = %q", got)

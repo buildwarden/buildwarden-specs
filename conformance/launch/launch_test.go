@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
+	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
@@ -23,7 +24,10 @@ const helperEnv = "BW_LAUNCH_HELPER"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) == "" {
-		os.Exit(m.Run())
+		code := m.Run()
+		// The fixture relay an image test built.
+		fixture.Cleanup()
+		os.Exit(code)
 	}
 	args := os.Args[1:]
 	if how := os.Getenv(vzrunEnv); how != "" {
