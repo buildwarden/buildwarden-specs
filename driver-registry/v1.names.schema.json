@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/buildwarden/buildwarden-specs/driver-registry/v1.names.schema.json",
+  "title": "A driver registry's names file, version 1",
+  "description": "The file drivers.json at a registry's base: the names of the drivers the registry has. driver-registry/v1.md is normative; this schema is the file's form, less what it cannot express: that the names are in order, and that each has a driver file.",
+  "type": "object",
+  "required": ["registry_version", "names"],
+  "properties": {
+    "registry_version": {
+      "description": "The version of the registry's file format. Always 1 in this version of the document.",
+      "type": "integer",
+      "const": 1
+    },
+    "names": {
+      "description": "The name of each driver the registry has a driver file for, each once.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9]{0,31}$"}
+    }
+  }
+}
