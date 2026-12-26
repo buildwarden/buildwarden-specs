@@ -18,6 +18,10 @@ LINUXVM-21 A requirement of the launcher, which the suite does not run.
 # causes of a stop: the image's builder tests what its words' refusals say (in
 # buildwarden-relay, appliance/init/src/keys.rs). Nor does it see that a failed announcement
 # of the upstream address does not stop a boot, which the builder tests too (boot.rs there).
+# The harness's machine powers off, so the case does not see a stop on a machine with no
+# power-off: the builder checks that it is reset (cargo xtask appliance check there, on x86_64)
+# and tests that a kernel log that has lost its first records gives no end to use (end.rs
+# there). That such a stop uses the power-off is read in the code (boot.rs there).
 LINUXVM-23 A relay's exit after its claim is not something a claimant can ask for, and the harness's machine powers off, so no reset is seen; the image's builder checks it (in buildwarden-relay, cargo xtask appliance check: a relay's exit powers the machine off and, on x86_64, a boot that stops resets a machine with no power-off).
 LINUXVM-24 A requirement of the launcher, which the suite does not run.
 LINUXVM-25 A requirement of the launcher, which the suite does not run; the harness's own machine has a power-off, which LINUXVM-22's case sees the image use, and no case ends a machine by a reset.
