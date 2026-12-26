@@ -30,8 +30,9 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 | 8, the shape `linux-vm/v1` of a release | [`relay-shape-linux-vm`](relay-shape-linux-vm/v1.md) | `LINUXVM` | Not yet released |
 | 8, the shape `hyperv-vm/v1` of a release | [`relay-shape-hyperv-vm`](relay-shape-hyperv-vm/v1.md) | `HYPERVVM` | Not yet released |
 | 8, the shape `oci-image/v1` of a release | [`relay-shape-oci-image`](relay-shape-oci-image/v1.md) | `OCIIMAGE` | Not yet released |
+| The driver registry | [`driver-registry`](driver-registry/v1.md) | `REG` | Not yet released |
 
-`conformance/` is not a specification: it is the harness the ten suites share,
+`conformance/` is not a specification: it is the harness the suites share,
 a Go module released under its own tags `conformance/vX.Y.Z`, with no
 requirements and no binaries of its own.
 
@@ -95,6 +96,8 @@ These hold in every specification directory.
   `executor-initialize` has no suite yet: its cases are for the item that
   changes the executor's `initialize`, and every one of its requirements is
   on its list.
+  `driver-registry` has none either: a registry is a directory of files, a
+  role the harness does not have yet, and no client exists.
 - **The directory's package.** The Go package at the root of each directory
   embeds the document with its schemas and OpenAPI descriptions (`v1*`), the
   `CHANGELOG.md` and the list, so that a command built with `go install`
@@ -391,7 +394,7 @@ named so in the table and nothing is run against it.
 
 ## Working here
 
-The ten specifications' modules and the harness's form one workspace, `go.work`, whose `replace` line names
+The eleven specifications' modules and the harness's form one workspace, `go.work`, whose `replace` line names
 the harness version in progress, the one at the head of
 `conformance/CHANGELOG.md`.
 
