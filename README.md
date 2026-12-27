@@ -87,7 +87,7 @@ These hold in every specification directory.
   exports its cases as `Cases`. Each case is a `runner.Case` of the harness and
   names, in its `Cites` field, the requirements it checks, which are its own
   specification's only. It also names the role of the component it runs
-  against (`Role`, `relay`, `collector` or `release`); whether it ends the instance it
+  against (`Role`, `relay`, `collector`, `release`, `registry` or `client`); whether it ends the instance it
   runs against (`Ends`), so that it is given a fresh one while the cases that
   leave theirs usable share one; and, in `Applies`, what it needs the target
   to declare, which is the only way a case is not applicable. A case reaches
@@ -96,8 +96,6 @@ These hold in every specification directory.
   `executor-initialize` has no suite yet: its cases are for the item that
   changes the executor's `initialize`, and every one of its requirements is
   on its list.
-  `driver-registry` has none either: a registry is a directory of files, a
-  role the harness does not have yet, and no client exists.
 - **The directory's package.** The Go package at the root of each directory
   embeds the document with its schemas and OpenAPI descriptions (`v1*`), the
   `CHANGELOG.md` and the list, so that a command built with `go install`
@@ -121,7 +119,8 @@ These hold in every specification directory.
   the harness's, and the specification versions the harness's models were
   written from, which every report carries too.
 - **Target files.** A target file is TOML and describes one component under
-  test: its `role` (`relay` or `collector`), the host operating systems it
+  test: its `role` (`relay` or `collector`; three more below are not running
+  components), the host operating systems it
   runs on (`os`), its `launcher` (`exec`, a program; `oci`, an image;
   `qemu`, a relay's VM image; `vz`, the same under Apple's Virtualization
   framework; `firecracker`, the same under firecracker; `external`, already
@@ -139,7 +138,14 @@ These hold in every specification directory.
   architecture; and it starts a container of a shape's image there as an
   `oci` relay's, with docker and root: it hands docker the image under
   a name of its own, in a form each of docker's image stores loads, and
-  removes the image and the container after. It names no
+  removes the image and the container after. A driver registry (the role
+  `registry`) is files too, with no `os` and no launcher: its file has only
+  `[registry]`, whose `base` is the registry's base, an `https` URL or the
+  path of a directory, relative to the file's own. The harness reads the
+  registry's own files, over `https` by the host's roots, and nothing that an
+  entry's `location` names. A client of driver registries (the role
+  `client`) is a command and has an `os` and no launcher: see **A client's
+  target file**, below. A target file names no
   specification and no version, and a release's file names no producer and
   no digest. A key the format does not name is an error. Command lines
   hold placeholders, `{claim}`, `{token}`, for a relay on an `ip` link
@@ -168,6 +174,51 @@ These hold in every specification directory.
   relay by `external`; a collector by `oci` and a collector that `listens` are
   errors that say they are not built yet, and on darwin so is any other
   relay that a launcher starts.
+- **A client's target file** describes a program that fetches a driver from
+  driver registries into a directory, which the harness runs to its end once
+  for each step of a case:
+
+  ```toml
+  role = "client"
+  os   = ["linux", "darwin", "windows"]
+
+  [client]
+  fetch         = ["warden", "driver", "install", "{name}"]
+  fetch_version = ["warden", "driver", "install", "{name}@{version}"]
+  env           = { REGISTRIES = "{registries}", DRIVERS = "{dir}", CA_FILE = "{ca}" }
+  pass_env      = ["PATH"]
+  separator     = ","
+  spec_version  = [1]
+  prerelease    = false
+  timeout       = "30s"
+  ```
+
+  | Key | Required | Meaning |
+  |---|---|---|
+  | `fetch` | yes | The command that fetches the newest version of a driver |
+  | `fetch_version` | yes | The command that fetches the version it is asked for |
+  | `env` | no | The command's environment. Without it the client gets what `pass_env` names and nothing else |
+  | `pass_env` | no | The variables of the harness's own environment it is given |
+  | `separator` | no | What joins several bases in `{registries}`. Without it the client takes one registry, and the cases that need two are not applicable |
+  | `spec_version` | yes | The versions of the driver contract the client speaks |
+  | `prerelease` | no | The client's own version has a pre-release. By default `false`: it is held to a released client's part of `REG-32` |
+  | `timeout` | no | The client's bound on a registry file, below a case's limit of two minutes. Without it the case for `REG-44` is not applicable |
+
+  The placeholders are `{name}`, the driver; `{version}`, in `fetch_version`
+  alone; `{registries}`, the registries' bases, in order; `{dir}`, a fresh
+  directory under which the client keeps what it fetches; and `{ca}`, the
+  path of a PEM file of the authority of the harness's `https` origin, which
+  the client must trust for that run. Each command needs each of its
+  placeholders, in its command line or, but for `{version}`, in `env`. A run
+  that exits with status 0 fetched the driver, and one that exits with any
+  other refused. The names of the variables above are an example: they are the
+  client's own. A case that makes a base which contains the `separator` fails
+  and says so, as every case over `https` does for `:`.
+
+  The suite runs the client, and the stand-in drivers it fetches, as
+  processes of this host with the harness's own privileges. The origin
+  listens on `127.0.0.1` alone. Its authority is made for the run, and its key
+  is never written.
 - **The sandbox.** `conformance/sandbox` is where the `exec`, `oci`, `qemu`
   and `firecracker` launchers start each instance of a relay, on Linux only: network
   namespaces that are the relay's whole world, made by the harness over
@@ -301,7 +352,11 @@ These hold in every specification directory.
   relay's own, each written separately from buildwarden/buildwarden's
   `specs/build-ledger/v1.md` at the commit its package comment names; and
   `release` reads a relay's release (`relay-release-forms`) from its source,
-  holding no digest of anyone's release. Their package comments say how
+  holding no digest of anyone's release; and `registry` reads a driver
+  registry's files (`driver-registry`), with, beside it, the origin and the
+  stand-in drivers that a client is tested with (`registry/origin`,
+  `registry/standin`) and the model client that the suite is tested with
+  (`registry/modelclient`). Their package comments say how
   each reads what its documents leave open.
 - **The in-process attachment.** `conformance/inprocess` gives the runner the
   harness's own relay, in each of its three modes, and its own collector, in
@@ -313,7 +368,11 @@ These hold in every specification directory.
   (`conformance/release/fixture`), whose binary, the harness's relay
   stand-in on the launch interface, it builds with the `go` command and
   starts as a process of the host on loopback; each faulty fixture is held,
-  by its suite's tests, to failing the case that looks for its fault. It is
+  by its suite's tests, to failing the case that looks for its fault. For a
+  driver registry it gives the fixture registry
+  (`conformance/registry/fixture`), as a directory and over `https`, and for a
+  client the model client (`conformance/registry/modelclient`), a copy of the
+  test's own program; their faulty ones are held to failing likewise. It is
   not a launcher: no target file and no command can name it.
 - **Versions.** Each directory's `CHANGELOG.md` starts with the version its
   next release will be, `## vX.Y.Z`, newest first; a pull request that changes
