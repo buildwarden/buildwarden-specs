@@ -101,8 +101,12 @@ const (
 	RefusesValues Fault = "refuses-values"
 	// SmallFiles refuses a file over 1 MiB (REG-42).
 	SmallFiles Fault = "small-files"
-	// ReadsLater reads every registry's file of the name (REG-35).
+	// ReadsLater reads every registry's file of the name, and uses the first
+	// registry's all the same (REG-35).
 	ReadsLater Fault = "reads-later"
+	// NeedsEntry goes on to the next registry when the one that has the name
+	// has no entry that qualifies (REG-35).
+	NeedsEntry Fault = "needs-entry"
 	// MovesOn goes on to the next registry when one fails (REG-36).
 	MovesOn Fault = "moves-on"
 	// Substitutes takes the next registry's driver for one it refused
@@ -112,12 +116,30 @@ const (
 	Unbounded Fault = "unbounded"
 )
 
+// The faults of a client that refuses as it should and leaves out of its
+// message one thing that a requirement has it name.
+const (
+	// UnnamedBase: the base of a form it does not accept (REG-1).
+	UnnamedBase Fault = "unnamed-base"
+	// UnnamedLocation: where the file whose digest differs is (REG-26).
+	UnnamedLocation Fault = "unnamed-location"
+	// UnnamedStated: the digest that entry has (REG-26).
+	UnnamedStated Fault = "unnamed-stated"
+	// UnnamedComputed: the digest that file has (REG-26).
+	UnnamedComputed Fault = "unnamed-computed"
+	// UnnamedMember: the member in which a statement differs (REG-28).
+	UnnamedMember Fault = "unnamed-member"
+	// UnnamedPlace: the place of the registry file (REG-38).
+	UnnamedPlace Fault = "unnamed-place"
+)
+
 // Faults are every fault, in a fixed order.
 var Faults = []Fault{
 	JoinsText, AnyBase, FollowsHTTP, NeedsType, MissingIsDone, ReadsRelays, NeedsNames, TakesFirst, PicksPrerelease,
 	PicksYanked, PicksOtherHost, PicksUnspoken, NearVersion, SilentYanked, LocalFiles, RunsFirst, KeepsDiffering,
 	SkipsDigest, NeedsDigest, AnyStatement, AnyEncoding, GoodEntries, RefusesMembers, RefusesValues, SmallFiles,
-	ReadsLater, MovesOn, Substitutes, Unbounded,
+	ReadsLater, NeedsEntry, MovesOn, Substitutes, Unbounded, UnnamedBase, UnnamedLocation, UnnamedStated,
+	UnnamedComputed, UnnamedMember, UnnamedPlace,
 }
 
 // word is the first argument of the client's command line.
@@ -191,6 +213,14 @@ type client struct {
 	http       *http.Client
 }
 
+// named is text as the client's messages have it, which the fault leaves out.
+func (c *client) named(leavesOut Fault, text string) string {
+	if c.fault == leavesOut {
+		return "(not said)"
+	}
+	return text
+}
+
 func run(args []string) error {
 	fset := flag.NewFlagSet(word, flag.ContinueOnError)
 	fault := fset.String("fault", "", "")
@@ -254,6 +284,11 @@ func (c *client) fetch(bases []string, name, version string) error {
 		}
 		places = append(places, p)
 	}
+	if c.fault == ReadsLater {
+		for _, p := range places[1:] {
+			_, _ = c.read(p, driverPlace(name))
+		}
+	}
 	err := fmt.Errorf("%s: %w", name, errMissing)
 	for _, p := range places {
 		ferr := c.fetchFrom(p, name, version)
@@ -262,7 +297,7 @@ func (c *client) fetch(bases []string, name, version string) error {
 			return nil
 		case errors.Is(ferr, errMissing):
 			continue
-		case c.fault == ReadsLater && errors.Is(ferr, errNone), c.fault == MovesOn && errors.As(ferr, new(fileError)),
+		case c.fault == NeedsEntry && errors.Is(ferr, errNone), c.fault == MovesOn && errors.As(ferr, new(fileError)),
 			c.fault == Substitutes && errors.As(ferr, new(refusal)):
 			err = ferr
 			continue
@@ -274,6 +309,8 @@ func (c *client) fetch(bases []string, name, version string) error {
 	}
 	return err
 }
+
+func driverPlace(name string) string { return "drivers/" + name + ".json" }
 
 // fileError is a registry file's failure, and refusal a fetched driver's.
 type (
@@ -295,17 +332,17 @@ func (c *client) fetchFrom(p place, name, version string) error {
 			return errMissing
 		}
 	}
-	rel := "drivers/" + name + ".json"
+	rel := driverPlace(name)
 	body, err := c.read(p, rel)
 	if errors.Is(err, errMissing) {
 		return err
 	}
 	if err != nil {
-		return fileError{fmt.Errorf("%s: %w", p.at(rel), err)}
+		return fileError{fmt.Errorf("%s: %w", c.named(UnnamedPlace, p.at(rel)), err)}
 	}
 	entries, err := c.parse(body, name)
 	if err != nil {
-		return fileError{fmt.Errorf("%s: %w", p.at(rel), err)}
+		return fileError{fmt.Errorf("%s: %w", c.named(UnnamedPlace, p.at(rel)), err)}
 	}
 	e, err := c.resolve(entries, version)
 	if err != nil {
@@ -340,7 +377,7 @@ func (c *client) base(b string) (place, error) {
 	case err != nil:
 		return place{}, fmt.Errorf("the registry %s: %w", b, err)
 	case u.Scheme != "https" && (c.fault != AnyBase || u.Scheme != "http"):
-		return place{}, fmt.Errorf("the registry %s is neither an https URL nor a directory", b)
+		return place{}, fmt.Errorf("the registry %s is neither an https URL nor a directory", c.named(UnnamedBase, b))
 	case (u.RawQuery != "" || u.Fragment != "") && c.fault != JoinsText:
 		return place{}, fmt.Errorf("the registry %s has a query or a fragment", b)
 	}
@@ -500,7 +537,7 @@ func (c *client) open(p place, name, ref string) (io.ReadCloser, error) {
 		return local(ref)
 	case strings.HasPrefix(ref, "https://"):
 	case p.remote != nil:
-		at, err := url.Parse(p.at("drivers/" + name + ".json"))
+		at, err := url.Parse(p.at(driverPlace(name)))
 		if err != nil {
 			return nil, err
 		}
@@ -545,9 +582,13 @@ func (c *client) take(p place, name string, e entry) (err error) {
 	}
 	sum := sha256.Sum256(body)
 	got := hex.EncodeToString(sum[:])
+	differing := func() error {
+		return refusal{fmt.Errorf("%s %s at %s: its digest is %s, and the entry's is %s", name, e.version,
+			c.named(UnnamedLocation, ref), c.named(UnnamedComputed, got), c.named(UnnamedStated, digest))}
+	}
 	differs := hasDigest && got != digest && c.fault != SkipsDigest
 	if differs && c.fault != RunsFirst && c.fault != KeepsDiffering {
-		return refusal{fmt.Errorf("%s %s at %s: its digest is %s, and the entry's is %s", name, e.version, e.location, got, digest)}
+		return differing()
 	}
 	if err := os.WriteFile(file, body, 0o755); err != nil {
 		return err
@@ -558,20 +599,20 @@ func (c *client) take(p place, name string, e entry) (err error) {
 		}
 	}()
 	if c.fault != AnyStatement {
-		if err := e.compare(file); err != nil {
+		if err := c.compare(e, file); err != nil {
 			return refusal{fmt.Errorf("%s %s at %s: %w", name, e.version, e.location, err)}
 		}
 	}
 	if differs {
-		return refusal{fmt.Errorf("%s %s at %s: its digest is %s, and the entry's is %s", name, e.version, e.location, got, digest)}
+		return differing()
 	}
 	fmt.Printf("model client: fetched %s %s from %s\n", name, e.version, e.location)
 	return nil
 }
 
-// compare runs the driver's describe and compares its statement with the
-// entry's, member by member (REG-28).
-func (e entry) compare(file string) error {
+// compare runs the driver's describe and compares its statement with that of
+// the entry e, member by member (REG-28).
+func (c *client) compare(e entry, file string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, file, "describe")
@@ -588,7 +629,7 @@ func (e entry) compare(file string) error {
 	}
 	for _, m := range []string{"name", "version", "spec_version", "host", "guests", "external"} {
 		if a, b := member(says, m), member(e.members, m); a != b {
-			return fmt.Errorf("the driver's %s is %s, and the entry's is %s", m, a, b)
+			return fmt.Errorf("the driver's %s is %s, and the entry's is %s", c.named(UnnamedMember, m), a, b)
 		}
 	}
 	return nil

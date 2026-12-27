@@ -27,6 +27,11 @@ const (
 	NoVersion Fault = "no-version"
 	// NoFile: the names file has a name that has no driver file (REG-8).
 	NoFile Fault = "no-file"
+	// PathName: the names file has a name that is a path, by which a driver
+	// file that is there is reached outside its place (REG-8). A case that
+	// read what it leads to would find a file, and one like it leads out of
+	// the registry.
+	PathName Fault = "path-name"
 	// NoName: a driver file's name is not in the names file (REG-8). Over
 	// https nothing shows it.
 	NoName Fault = "no-name"
@@ -60,7 +65,7 @@ const (
 )
 
 // Faults are every fault, in a fixed order.
-var Faults = []Fault{Unsorted, NoVersion, NoFile, NoName, BOM, Trailing, OtherName, Duplicate, Version, Guest, Location, Digest, TooLarge, LongReason, ManyGuests, Relays}
+var Faults = []Fault{Unsorted, NoVersion, NoFile, PathName, NoName, BOM, Trailing, OtherName, Duplicate, Version, Guest, Location, Digest, TooLarge, LongReason, ManyGuests, Relays}
 
 // OnlyInDirectory says that the fault f shows in a registry read as a
 // directory alone.
@@ -81,6 +86,8 @@ func Write(dir string, f Fault) error {
 		names.Names = []string{"qemu", "finch"}
 	case NoFile:
 		names.Names = append(names.Names, "vz")
+	case PathName:
+		names.Names = append([]string{"../drivers/qemu"}, names.Names...)
 	case NoName:
 		names.Names = names.Names[:1]
 	}

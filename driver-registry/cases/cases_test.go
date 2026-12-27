@@ -3,11 +3,15 @@ package cases
 import (
 	"bytes"
 	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/buildwarden/buildwarden-specs/conformance"
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
 	"github.com/buildwarden/buildwarden-specs/conformance/inprocess"
+	"github.com/buildwarden/buildwarden-specs/conformance/launch"
+	"github.com/buildwarden/buildwarden-specs/conformance/registry"
 	"github.com/buildwarden/buildwarden-specs/conformance/registry/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/registry/modelclient"
 	"github.com/buildwarden/buildwarden-specs/conformance/registry/standin"
@@ -30,8 +34,8 @@ func TestAgainstTheHarness(t *testing.T) {
 	inprocess.Suite(t, driverregistry.Spec, Cases)
 }
 
-// fails holds the case want to failing against a.
-func fails(t *testing.T, a attach.Attachment, want runner.Case) {
+// run is the report of the cases against a.
+func run(t *testing.T, a attach.Attachment, cases []runner.Case) runner.Report {
 	t.Helper()
 	l, err := driverregistry.Spec.Load()
 	if err != nil {
@@ -42,7 +46,13 @@ func fails(t *testing.T, a attach.Attachment, want runner.Case) {
 		t.Fatal(err)
 	}
 	r := runner.Runner{Spec: driverregistry.Spec.Directory, Version: l.Version, Harness: h}
-	rep := r.Run(t.Context(), t.Name(), a, []runner.Case{want})
+	return r.Run(t.Context(), t.Name(), a, cases)
+}
+
+// fails holds the case want to failing against a.
+func fails(t *testing.T, a attach.Attachment, want runner.Case) {
+	t.Helper()
+	rep := run(t, a, []runner.Case{want})
 	var b bytes.Buffer
 	_ = rep.Write(&b)
 	if len(rep.Cases) != 1 || rep.Cases[0].Result != runner.Fail || len(rep.Errors) > 0 {
@@ -61,6 +71,7 @@ func TestRegistryFaults(t *testing.T) {
 		fixture.Unsorted:   namesFile,
 		fixture.NoVersion:  namesFile,
 		fixture.NoFile:     namesMatchFiles,
+		fixture.PathName:   namesMatchFiles,
 		fixture.NoName:     namesMatchFiles,
 		fixture.BOM:        driverFiles,
 		fixture.Trailing:   driverFiles,
@@ -98,6 +109,39 @@ func TestRegistryFaults(t *testing.T) {
 		}
 	}
 	everyCaseHeld(t, registryCases, held)
+}
+
+// TestIntegerWithAFraction: the suite takes 1.0 for the integer 1, as the
+// schemas do, in every case and wherever a file has an integer.
+func TestIntegerWithAFraction(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := fixture.Write(dir, fixture.None); err != nil {
+		t.Fatal(err)
+	}
+	integer := regexp.MustCompile(`(?m)^(\s*(?:"registry_version": )?[12])(,?)$`)
+	for _, rel := range []string{registry.NamesFile, registry.DriverPlace("finch"), registry.DriverPlace("qemu")} {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !integer.Match(b) {
+			t.Fatalf("%s has no integer to write with a fraction:\n%s", rel, b)
+		}
+		if err := os.WriteFile(p, integer.ReplaceAll(b, []byte("$1.0$2")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := launch.NewRegistry(t.Name(), dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep := run(t, a, registryCases); rep.Failed() {
+		var b bytes.Buffer
+		_ = rep.Write(&b)
+		t.Errorf("the registry does not pass:\n%s", b.String())
+	}
 }
 
 func everyCaseHeld(t *testing.T, cases []runner.Case, held map[string]bool) {
@@ -141,10 +185,17 @@ func TestClientFaults(t *testing.T) {
 		modelclient.RefusesMembers:  {unknownMembers},
 		modelclient.RefusesValues:   {unknownValues},
 		modelclient.SmallFiles:      {largeFile},
-		modelclient.ReadsLater:      {firstRegistryOwns},
+		modelclient.ReadsLater:      {firstRegistryOwns, failureIsOutcome, noSubstitute},
+		modelclient.NeedsEntry:      {firstRegistryOwns},
 		modelclient.MovesOn:         {failureIsOutcome},
 		modelclient.Substitutes:     {noSubstitute},
 		modelclient.Unbounded:       {boundedWait},
+		modelclient.UnnamedBase:     {otherBases},
+		modelclient.UnnamedLocation: {digestDiffers},
+		modelclient.UnnamedStated:   {digestDiffers},
+		modelclient.UnnamedComputed: {digestDiffers},
+		modelclient.UnnamedMember:   {statementDiffers},
+		modelclient.UnnamedPlace:    {badFile, badEntry},
 	}
 	held := map[string]bool{}
 	for _, f := range modelclient.Faults {

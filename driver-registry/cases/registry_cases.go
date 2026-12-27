@@ -38,6 +38,21 @@ func encoding(body []byte) error {
 	return nil
 }
 
+// decode is json.Unmarshal with an integer as the schemas have it: a number
+// whose fraction is zero, so that 1.0 is 1. Go's decoder gives no int for it,
+// and its encoder writes that number without the fraction.
+func decode(body []byte, v any) error {
+	var value any
+	if err := json.Unmarshal(body, &value); err != nil {
+		return err
+	}
+	b, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
 // names reads and decodes the names file, failing the case when it cannot.
 func names(t *runner.T) []string {
 	src := t.Registry()
@@ -46,10 +61,20 @@ func names(t *runner.T) []string {
 		t.Fatalf("the names file (REG-2): %v", err)
 	}
 	var n registry.Names
-	if err := json.Unmarshal(body, &n); err != nil {
+	if err := decode(body, &n); err != nil {
 		t.Fatalf("the names file %s cannot be read, so the registry's drivers are not known: %v", src.Place(registry.NamesFile), err)
 	}
 	return n.Names
+}
+
+// driverFile reads the driver file of name, which came from a registry's own
+// file. A name that is no driver's may be a path that leads out of the
+// registry, so nothing is read for it: the registry has no driver file of it.
+func driverFile(t *runner.T, name string) ([]byte, error) {
+	if !driverName.MatchString(name) {
+		return nil, fmt.Errorf("it is no driver's name (REG-11): %w", registry.ErrMissing)
+	}
+	return t.Registry().Read(t.Context(), registry.DriverPlace(name))
 }
 
 // eachDriver gives f the place and the bytes of each driver file the
@@ -69,17 +94,13 @@ func eachDriver(t *runner.T, f func(name, place string, body []byte)) {
 		all = slices.Compact(all)
 	}
 	for _, name := range all {
-		if !driverName.MatchString(name) {
-			continue // no driver file's place: names-file and driver-names say so
-		}
-		rel := registry.DriverPlace(name)
-		body, err := src.Read(t.Context(), rel)
+		body, err := driverFile(t, name)
 		switch {
 		case errors.Is(err, registry.ErrMissing):
 		case err != nil:
 			t.Errorf("reading a driver file: %v", err)
 		default:
-			f(name, src.Place(rel), body)
+			f(name, src.Place(registry.DriverPlace(name)), body)
 		}
 	}
 }
@@ -90,7 +111,7 @@ func eachDriver(t *runner.T, f func(name, place string, body []byte)) {
 func eachDecoded(t *runner.T, f func(name, place string, d registry.Driver)) {
 	eachDriver(t, func(name, place string, body []byte) {
 		var d registry.Driver
-		if err := json.Unmarshal(body, &d); err != nil {
+		if err := decode(body, &d); err != nil {
 			t.Errorf("%s cannot be checked, since it is not a driver file (see the case %s): %v", place, driverFilesName, err)
 			return
 		}
@@ -137,7 +158,7 @@ var namesMatchFiles = runner.Case{
 		src := t.Registry()
 		ns := names(t)
 		for _, n := range ns {
-			if _, err := src.Read(t.Context(), registry.DriverPlace(n)); err != nil {
+			if _, err := driverFile(t, n); err != nil {
 				t.Errorf("names has %q, and the registry has no driver file for it (REG-8): %v", n, err)
 			}
 		}

@@ -43,7 +43,7 @@ func DriverPlace(name string) string { return DriversDir + "/" + name + ".json" 
 const (
 	// MaxFile is the largest file a registry serves.
 	MaxFile = 4 << 20
-	// ReadLimit bounds the read of one file.
+	// ReadLimit bounds the read of one file, in a directory and over https.
 	ReadLimit = 30 * time.Second
 )
 
@@ -179,7 +179,7 @@ func (s *Source) Read(ctx context.Context, rel string) ([]byte, error) {
 	if r, ok := s.files[rel]; ok {
 		return r.body, r.err
 	}
-	rctx, cancel := context.WithTimeout(ctx, ReadLimit)
+	rctx, cancel := context.WithTimeoutCause(ctx, ReadLimit, fmt.Errorf("it was not read within %s", ReadLimit))
 	defer cancel()
 	body, err := s.read(rctx, rel)
 	if err != nil {
@@ -194,15 +194,20 @@ func (s *Source) Read(ctx context.Context, rel string) ([]byte, error) {
 
 func (s *Source) read(ctx context.Context, rel string) ([]byte, error) {
 	if !s.Remote() {
-		f, err := os.Open(s.Place(rel))
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, ErrMissing
+		// Nothing interrupts the open of a FIFO that no one writes to, or a
+		// read from a network file system that is gone, so the wait for it is
+		// what ends: the goroutine is left to it.
+		done := make(chan read, 1)
+		go func() {
+			body, err := readFile(s.Place(rel))
+			done <- read{body, err}
+		}()
+		select {
+		case r := <-done:
+			return r.body, r.err
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
 		}
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		return io.ReadAll(io.LimitReader(f, MaxFile+1))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.Place(rel), nil)
 	if err != nil {
@@ -220,6 +225,18 @@ func (s *Source) read(ctx context.Context, rel string) ([]byte, error) {
 		return nil, ErrMissing
 	}
 	return nil, fmt.Errorf("it answers %s", resp.Status)
+}
+
+func readFile(name string) ([]byte, error) {
+	f, err := os.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrMissing
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, MaxFile+1))
 }
 
 // Exists reports whether anything is at rel under a directory base.

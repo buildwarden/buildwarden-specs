@@ -12,8 +12,8 @@ line of `go.work` to it.
   - `role = "registry"`, with the table `[registry]` whose `base` is an
     `https` URL or a directory, relative to the file's own. It has no `os`.
     `runner.T.Registry` gives a case its files (package `registry`), each read
-    once and within `registry.ReadLimit`, and over `https` by the host's
-    roots.
+    once and within `registry.ReadLimit`, in either form, and over `https` by
+    the host's roots.
   - `role = "client"`, with `os` and the table `[client]`: the commands
     `fetch` and `fetch_version`, their `env` and `pass_env`, `separator`,
     `spec_version`, `prerelease` and `timeout`. `runner.T.Client` gives a case
