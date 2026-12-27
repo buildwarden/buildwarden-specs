@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
+	"github.com/buildwarden/buildwarden-specs/conformance/registry"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
@@ -54,6 +55,26 @@ func (t *T) Release() attach.Release {
 		t.Fatalf("the component under test is a %s, not a release", t.a.Declared().Role)
 	}
 	return r
+}
+
+// Registry is the driver registry under test, for a case of the role
+// "registry".
+func (t *T) Registry() *registry.Source {
+	r, ok := t.a.(attach.Registry)
+	if !ok {
+		t.Fatalf("the component under test is a %s, not a registry", t.a.Declared().Role)
+	}
+	return r.Files()
+}
+
+// Client is the client of driver registries under test, for a case of the
+// role "client".
+func (t *T) Client() attach.Client {
+	c, ok := t.a.(attach.Client)
+	if !ok {
+		t.Fatalf("the component under test is a %s, not a client", t.a.Declared().Role)
+	}
+	return c
 }
 
 // Instance is an instance of the component under test started with p: a

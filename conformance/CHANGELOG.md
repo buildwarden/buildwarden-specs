@@ -1,12 +1,37 @@
 # Changelog
 
-The harness the ten specifications' suites share, released as the tags
+The harness the eleven specifications' suites share, released as the tags
 `conformance/vX.Y.Z`. The newest version comes first. A change to this
 directory adds the version it will be released as, and raises the `replace`
 line of `go.work` to it.
 
 ## v0.3.0
 
+- A driver registry and a client of registries (`driver-registry`) are roles
+  of the target format, neither with a launcher:
+  - `role = "registry"`, with the table `[registry]` whose `base` is an
+    `https` URL or a directory, relative to the file's own. It has no `os`.
+    `runner.T.Registry` gives a case its files (package `registry`), each read
+    once and within `registry.ReadLimit`, and over `https` by the host's
+    roots.
+  - `role = "client"`, with `os` and the table `[client]`: the commands
+    `fetch` and `fetch_version`, their `env` and `pass_env`, `separator`,
+    `spec_version`, `prerelease` and `timeout`. `runner.T.Client` gives a case
+    the client (`attach.Client`), run to its end once for each step, with a
+    path of the harness's `https` origin on `127.0.0.1` (`registry/origin`)
+    for each registry over `https`, and stand-in drivers made of the
+    command's own executable (`registry/standin`), which report each run. A
+    command that has client cases calls `standin.Main` first.
+  - `registry/fixture` writes the fixture registries and
+    `registry/modelclient` is the model client, each conforming or with one
+    fault; `inprocess` runs a suite's cases of the two roles against the
+    conforming ones. A test that uses them calls `standin.Main` and
+    `modelclient.Main` first in its `TestMain`.
+- An `exec` target that names no `env` and no `pass_env` that is set starts
+  its program with no environment, as the format says. It was given the
+  whole of the harness's.
+- `target.CaseLimit` is what `runner.CaseLimit` was, which is now defined as
+  it, since a client's `timeout` is held to it.
 - A release's binary is started in container mode, on loopback with
   `--build-if=lo` and never claimed, as a process of this host with the
   harness's privileges, and no longer in host mode in the Linux sandbox:

@@ -18,7 +18,10 @@
 // other relay a launcher starts being an error there; the external launcher for a relay; and, for a relay's release,
 // which is files and not a running component, an attachment that reads its
 // source, starts its binary for this host as a process of it and, in the
-// sandbox, boots a VM of its files as the qemu launcher would. A collector by
+// sandbox, boots a VM of its files as the qemu launcher would. For a driver
+// registry, which is files too, it makes an attachment that reads them, and
+// for a client of registries one that runs the client's command as a process
+// of this host, against registries it serves on loopback. A collector by
 // oci and a collector that listens are not built yet: the format names them so that it
 // does not assume a collector is started as a process or is its own
 // claimant. A target that needs one of them is an error that says so, never
@@ -72,6 +75,10 @@ func Attach(f target.File) (attach.Attachment, error) {
 	switch {
 	case f.Role == "release":
 		return NewRelease(f.Path, f.Release.Source, filepath.Dir(f.Path), true)
+	case f.Role == "registry":
+		return NewRegistry(f.Path, f.Registry.Base, filepath.Dir(f.Path), nil)
+	case f.Role == "client":
+		return NewClient(f)
 	// Before darwin's: firecracker's own refusal says why it does not run
 	// on this host.
 	case f.Launcher == "firecracker":

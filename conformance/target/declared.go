@@ -11,7 +11,8 @@ type Declared struct {
 	// Role is the role of the component under test.
 	Role string
 	// Launcher names the launcher, or is empty where no launcher stands
-	// behind the attachment.
+	// behind the attachment. A registry, which has none, has the form of its
+	// base here for the report: directory or https.
 	Launcher string
 
 	// Mode, Link, BuildLink, AddressByLauncher and Segment are a relay's:
@@ -71,6 +72,10 @@ type Declared struct {
 	// case to be not applicable.
 	Containers bool
 
+	// Client is a client's own table: its Separator, Prerelease, SpecVersion
+	// and Timeout are what its cases go by.
+	Client *Client
+
 	// FreshInstances says that the harness can have a fresh instance for
 	// each case that ends one. Without it the target is one instance, and
 	// a case that ends its instance is not applicable.
@@ -107,9 +112,14 @@ func (f File) Declared() Declared {
 	case "external":
 		d.FreshInstances = len(f.External.Request) > 0
 	}
-	if f.Role == "release" {
-		// A release's cases start what they need themselves.
+	switch f.Role {
+	case "release", "registry":
+		// A release's cases start what they need themselves, and a
+		// registry's start nothing.
 		d.FreshInstances = true
+	case "client":
+		// A client is started as a process, for each step of a case.
+		d.Launcher, d.FreshInstances, d.Client = "exec", true, f.Client
 	}
 	// required are the placeholders a start cannot leave without a value.
 	var names, required []string
@@ -148,7 +158,8 @@ func (f File) Declared() Declared {
 
 // RunsOn reports whether the file declares the host operating system goos.
 // A release runs on no host of its own: the harness starts its binary for
-// the host it runs on, so a release target runs on every host.
+// the host it runs on, so a release target runs on every host. A registry is
+// read on any.
 func (f File) RunsOn(goos string) bool {
-	return f.Role == "release" || slices.Contains(f.OS, goos)
+	return f.Role == "release" || f.Role == "registry" || slices.Contains(f.OS, goos)
 }

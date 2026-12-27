@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The disk collector's and the Go relay's target files as the format has
@@ -127,7 +128,39 @@ role = "release"
 [release]
 source = "dist/relay"
 `
+	registryDir = `
+role = "registry"
+
+[registry]
+base = "public"
+`
+	clientFull = `
+role = "client"
+os = ["linux", "darwin", "windows"]
+
+[client]
+fetch = ["bin/warden", "driver", "install", "{name}"]
+fetch_version = ["bin/warden", "driver", "install", "{name}@{version}"]
+env = { REGISTRIES = "{registries}", DRIVERS = "{dir}", CA = "{ca}" }
+pass_env = ["PATH"]
+separator = ","
+spec_version = [1, 2]
+prerelease = true
+timeout = "30s"
+`
 )
+
+// clientTable is clientFull's own table, as it is decoded.
+func clientTable() *Client {
+	sep := ","
+	return &Client{
+		Fetch:        []string{"bin/warden", "driver", "install", "{name}"},
+		FetchVersion: []string{"bin/warden", "driver", "install", "{name}@{version}"},
+		Env:          map[string]string{"REGISTRIES": "{registries}", "DRIVERS": "{dir}", "CA": "{ca}"},
+		PassEnv:      []string{"PATH"},
+		Separator:    &sep, SpecVersion: []int{1, 2}, Prerelease: true, Timeout: "30s",
+	}
+}
 
 func TestParse(t *testing.T) {
 	tests := []struct {
@@ -335,6 +368,38 @@ pre_claim_address = false
 			want: Declared{Role: "release", FreshInstances: true},
 		},
 		{
+			name: "a registry in a directory",
+			text: registryDir,
+			want: Declared{Role: "registry", FreshInstances: true},
+		},
+		{
+			name: "a registry at an https URL",
+			text: strings.Replace(registryDir, `"public"`, `"https://drivers.example/v1/"`, 1),
+			want: Declared{Role: "registry", FreshInstances: true},
+		},
+		{
+			name: "a client",
+			text: clientFull,
+			want: Declared{Role: "client", Launcher: "exec", Client: clientTable(), FreshInstances: true},
+		},
+		{
+			// Each default: one registry, a released client, no timeout, and
+			// an environment of nothing.
+			name: "a client that declares no more than it must",
+			text: `role = "client"
+os = ["linux"]
+[client]
+fetch = ["c", "{registries}", "{dir}", "{ca}", "{name}"]
+fetch_version = ["c", "{registries}", "{dir}", "{ca}", "{name}", "{version}"]
+spec_version = [1]
+`,
+			want: Declared{Role: "client", Launcher: "exec", FreshInstances: true, Client: &Client{
+				Fetch:        []string{"c", "{registries}", "{dir}", "{ca}", "{name}"},
+				FetchVersion: []string{"c", "{registries}", "{dir}", "{ca}", "{name}", "{version}"},
+				SpecVersion:  []int{1},
+			}},
+		},
+		{
 			name: "a collector that listens",
 			text: `role = "collector"
 os = ["linux"]
@@ -381,8 +446,8 @@ func TestParseErrors(t *testing.T) {
 		wantErr string
 	}{
 		{name: "not TOML", text: "role = relay\n", wantErr: "target file t.toml: toml:"},
-		{name: "no role", text: "", wantErr: "role is missing; it is one of relay, collector, release"},
-		{name: "unknown role", text: `role = "driver"`, wantErr: `role "driver" is not one this harness knows (relay, collector, release)`},
+		{name: "no role", text: "", wantErr: "role is missing; it is one of relay, collector, release, registry, client"},
+		{name: "unknown role", text: `role = "driver"`, wantErr: `role "driver" is not one this harness knows (relay, collector, release, registry, client)`},
 		{name: "a release without [release]", text: `role = "release"`, wantErr: "a release target needs the table [release]"},
 		{name: "a release without a source", text: "role = \"release\"\n[release]\n", wantErr: "release.source is missing"},
 		{name: "a release at an http URL", text: strings.Replace(releaseDir, `"dist/relay"`, `"http://releases.example/relay/"`, 1), wantErr: `release.source "http://releases.example/relay/" is a URL that is not https`},
@@ -390,6 +455,37 @@ func TestParseErrors(t *testing.T) {
 		{name: "a release with a launcher", text: "launcher = \"exec\"\n" + releaseDir, wantErr: "a release target has no launcher"},
 		{name: "a release with [relay]", text: releaseDir + "[relay]\nmode = \"host\"\n", wantErr: "the tables [relay] and [collector] are for a running component"},
 		{name: "a release naming a digest", text: releaseDir + "sha256 = \"00\"\n", wantErr: `key "release.sha256" is not one the target-file format names`},
+		{name: "a registry without [registry]", text: `role = "registry"`, wantErr: "registry.base is missing"},
+		{name: "a registry without a base", text: "role = \"registry\"\n[registry]\n", wantErr: "registry.base is missing"},
+		{name: "a registry at an http URL", text: strings.Replace(registryDir, `"public"`, `"http://drivers.example/"`, 1), wantErr: `registry.base "http://drivers.example/" is a URL that is not https`},
+		{name: "a registry at a URL with a query", text: strings.Replace(registryDir, `"public"`, `"https://drivers.example/?v=1"`, 1), wantErr: "has a query or a fragment"},
+		{name: "a registry at a URL with a fragment", text: strings.Replace(registryDir, `"public"`, `"https://drivers.example/#v1"`, 1), wantErr: "has a query or a fragment"},
+		{name: "a registry with os", text: "os = [\"linux\"]\n" + registryDir, wantErr: "a registry target has no os"},
+		{name: "a registry with a launcher", text: "launcher = \"exec\"\n" + registryDir, wantErr: "a registry target has no launcher"},
+		{name: "a registry with [collector]", text: registryDir + "[collector]\nattachment = \"claims\"\n", wantErr: "the tables [relay] and [collector] are for a running component, and this target's role is registry"},
+		{name: "a registry with a key the format does not name", text: registryDir + "roots = \"ca.pem\"\n", wantErr: `key "registry.roots" is not one the target-file format names`},
+		{name: "a relay with [registry]", text: relayHost + "[registry]\nbase = \"x\"\n", wantErr: "the table [registry] is for a registry target, and this target's role is relay"},
+		{name: "a client without [client]", text: "role = \"client\"\nos = [\"linux\"]\n", wantErr: "a client target needs the table [client]"},
+		{name: "a client without os", text: strings.Replace(clientFull, "os = [", "#", 1), wantErr: "os is missing"},
+		{name: "a client with a launcher", text: "launcher = \"exec\"\n" + clientFull, wantErr: "a client target has no launcher"},
+		{name: "a client with [registry]", text: clientFull + "[registry]\nbase = \"x\"\n", wantErr: "the table [registry] is for a registry target, and this target's role is client"},
+		{name: "a client without fetch", text: strings.Replace(clientFull, "fetch = [", "#", 1), wantErr: "client.fetch is missing"},
+		{name: "a client without fetch_version", text: strings.Replace(clientFull, "fetch_version = [", "#", 1), wantErr: "client.fetch_version is missing"},
+		{name: "a client whose program is a placeholder", text: strings.Replace(clientFull, `"bin/warden"`, `"{dir}"`, 1), wantErr: "client.fetch: its first element is the program, a plain string"},
+		{name: "a client that is not told the driver", text: strings.Replace(clientFull, `"{name}"]`, `"x"]`, 1), wantErr: "target file t.toml: [client] fetch and env hold no {name}"},
+		{name: "a client that is not told the version", text: strings.Replace(clientFull, `@{version}`, ``, 1), wantErr: "[client] fetch_version and env hold no {version}"},
+		{name: "a client that is not told the registries", text: strings.Replace(clientFull, `"{registries}"`, `"x"`, 1), wantErr: "[client] fetch and env hold no {registries}"},
+		{name: "a client that is not told the directory", text: strings.Replace(clientFull, `"{dir}"`, `"x"`, 1), wantErr: "[client] fetch and env hold no {dir}"},
+		{name: "a client that is not told the authority", text: strings.Replace(clientFull, `"{ca}"`, `"x"`, 1), wantErr: "[client] fetch and env hold no {ca}"},
+		{name: "a client told the authority by one command alone", text: strings.Replace(strings.Replace(clientFull, `"{ca}"`, `"x"`, 1), `"{name}"]`, `"{name}", "{ca}"]`, 1), wantErr: "[client] fetch_version and env hold no {ca}"},
+		{name: "a client whose fetch holds {version}", text: strings.Replace(clientFull, `"{name}"]`, `"{name}@{version}"]`, 1), wantErr: "client.fetch: {version} is not a placeholder here"},
+		{name: "a client whose env holds {version}", text: strings.Replace(clientFull, `"{ca}"`, `"{ca}{version}"`, 1), wantErr: "client.env.CA: {version} is not a placeholder here"},
+		{name: "a client with an empty separator", text: strings.Replace(clientFull, `separator = ","`, `separator = ""`, 1), wantErr: "client.separator is empty"},
+		{name: "a client without spec_version", text: strings.Replace(clientFull, "spec_version = [1, 2]", "", 1), wantErr: "client.spec_version is missing"},
+		{name: "a client with a spec_version twice", text: strings.Replace(clientFull, "[1, 2]", "[1, 1]", 1), wantErr: "client.spec_version holds 1: it lists positive integers, each once"},
+		{name: "a client with a timeout of no unit", text: strings.Replace(clientFull, `"30s"`, `"30"`, 1), wantErr: `client.timeout "30" is not a duration above zero`},
+		{name: "a client with a timeout of a case's limit", text: strings.Replace(clientFull, `"30s"`, `"2m0s"`, 1), wantErr: "target file t.toml: [client] timeout 2m0s is not below a case's limit of 2m0s"},
+		{name: "a client with a key the format does not name", text: clientFull + "registries = [\"x\"]\n", wantErr: `key "client.registries" is not one the target-file format names`},
 		{name: "a relay with [release]", text: relayHost + "[release]\nsource = \"x\"\n", wantErr: "the table [release] is for a release target, and this target's role is relay"},
 		{name: "role of the wrong type", text: "role = 1\n", wantErr: "target file t.toml: toml:"},
 		{name: "a version", text: "version = \"v0.1.0\"\n" + collectorDisk, wantErr: `key "version": a target file names no specification and no version`},
@@ -555,6 +651,12 @@ func TestRead(t *testing.T) {
 	}
 	if r, err := Parse("r.toml", releaseDir); err != nil || !r.RunsOn("freebsd") {
 		t.Errorf("a release target runs on every host: %v", err)
+	}
+	if r, err := Parse("r.toml", registryDir); err != nil || !r.RunsOn("freebsd") {
+		t.Errorf("a registry target is read on every host: %v", err)
+	}
+	if c, err := Parse("c.toml", clientFull); err != nil || !c.RunsOn("darwin") || c.RunsOn("freebsd") || c.Client.Bound() != 30*time.Second {
+		t.Errorf("a client target runs on the hosts it names, with its timeout: %v", err)
 	}
 	if _, err := Read(filepath.Join(t.TempDir(), "absent.toml")); err == nil || !strings.Contains(err.Error(), "absent.toml") {
 		t.Fatalf("error %v for a missing file, want one naming it", err)
