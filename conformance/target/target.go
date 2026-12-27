@@ -7,9 +7,9 @@
 //
 // The format, key by key:
 //
-//	role     = "relay" | "collector" | "release"     required
-//	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on (not for a release)
-//	launcher = "exec" | "oci" | "qemu" | "vz" | "firecracker" | "external"  required (not for a release)
+//	role     = "relay" | "collector" | "release" | "registry" | "client"  required
+//	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on (not for a release or a registry)
+//	launcher = "exec" | "oci" | "qemu" | "vz" | "firecracker" | "external"  required for a relay or a collector alone
 //
 //	[exec]                                           launcher "exec": a program
 //	argv     = ["path", "--flag", "{placeholder}", ["--opt", "{script}"]]
@@ -82,6 +82,19 @@
 //	[release]                                        role "release": a relay's release
 //	source = "https://..." | "path"                  its base location, or its manifest
 //
+//	[registry]                                       role "registry": a driver registry
+//	base = "https://..." | "path"                    its base (driver-registry REG-1)
+//
+//	[client]                                         role "client": what fetches drivers from registries
+//	fetch         = ["path", "install", "{name}"]             fetches the newest version
+//	fetch_version = ["path", "install", "{name}@{version}"]   fetches the version it is asked for
+//	env           = { NAME = "value with {placeholders}" }
+//	pass_env      = ["PATH"]                         the harness's variables it is given
+//	separator     = ","                              optional: joins several bases in {registries}
+//	spec_version  = [1]                              the driver contract versions it speaks
+//	prerelease    = false                            optional: its own version has a pre-release
+//	timeout       = "30s"                            optional: its bound on a registry file (REG-44)
+//
 // A release target is files, not a running component: it has no os, no
 // launcher and no launcher's table, and names no producer and no digest.
 // Its source is an https URL or a path, relative to the file's directory,
@@ -89,6 +102,26 @@
 // relay-release.json, or of the manifest itself (relay-release-forms). The
 // harness starts the release's binary for this host itself, as a process of
 // it, on the binary's launch interface.
+//
+// A registry target is files too, with no os, launcher or launcher's table.
+// Its base is an https URL or the path of a directory, relative to the file's
+// directory. The harness reads the registry's own files and no other: never
+// what an entry's location names. Over https it trusts the host's roots.
+//
+// A client target is a program the harness runs to its end, once for each
+// step of a case, so it has an os and no launcher: "fetch this driver, from
+// these registries, into this directory". Its placeholders are {name}, the
+// driver; {version}, in fetch_version alone; {registries}, the bases of the
+// step's registries, in order, joined by separator; {dir}, a fresh directory
+// under which the client keeps what it fetches; and {ca}, the path of a PEM
+// file of the authority of the harness's https origin, which the client must
+// trust for that run. Each command line needs each of its placeholders, in
+// the command line or in env, {version} in the command line. A run ends with
+// status 0 when the client fetched the driver, and with any other when it
+// refused. It gets exactly env and the variables pass_env names. Absent,
+// separator says that the client takes one registry, prerelease that it is a
+// released client, and timeout that its bound is not declared; a timeout is
+// below a case's limit.
 //
 // A key the format does not name is an error, so a misspelt key is never
 // silently left out.
@@ -192,7 +225,7 @@ import (
 // that names one this harness does not know is an error that lists the ones
 // it does.
 var (
-	Roles       = []string{"relay", "collector", "release"}
+	Roles       = []string{"relay", "collector", "release", "registry", "client"}
 	Launchers   = []string{"exec", "oci", "qemu", "vz", "firecracker", "external"}
 	OSes        = []string{"linux", "darwin", "windows"}
 	Modes       = []string{"host", "vm", "container"}
@@ -221,6 +254,8 @@ type File struct {
 	Relay     *Relay     `toml:"relay"`
 	Collector *Collector `toml:"collector"`
 	Release   *Release   `toml:"release"`
+	Registry  *Registry  `toml:"registry"`
+	Client    *Client    `toml:"client"`
 }
 
 // Release is what a release target names: where the release is.
@@ -455,11 +490,24 @@ func (f File) check() error {
 	if err := oneOf("role", f.Role, Roles); err != nil {
 		return err
 	}
-	if f.Role == "release" {
-		return f.checkRelease()
+	for _, t := range []struct {
+		role  string
+		given bool
+	}{{"release", f.Release != nil}, {"registry", f.Registry != nil}, {"client", f.Client != nil}} {
+		if t.given && f.Role != t.role {
+			return fmt.Errorf("the table [%s] is for a %s target, and this target's role is %s", t.role, t.role, f.Role)
+		}
 	}
-	if f.Release != nil {
-		return fmt.Errorf("the table [release] is for a release target, and this target's role is %s", f.Role)
+	switch f.Role {
+	case "release":
+		return f.checkRelease()
+	case "registry", "client":
+		if f.Relay != nil || f.Collector != nil {
+			return fmt.Errorf("the tables [relay] and [collector] are for a running component, and this target's role is %s", f.Role)
+		}
+		if f.Role == "registry" {
+			return f.checkRegistry()
+		}
 	}
 	if len(f.OS) == 0 {
 		return fmt.Errorf("os is missing; it lists the host operating systems the target runs on, of %s", strings.Join(OSes, ", "))
@@ -471,6 +519,9 @@ func (f File) check() error {
 		if slices.Contains(f.OS[:i], o) {
 			return fmt.Errorf("os names %q twice", o)
 		}
+	}
+	if f.Role == "client" {
+		return f.checkClient()
 	}
 	if err := oneOf("launcher", f.Launcher, Launchers); err != nil {
 		return err

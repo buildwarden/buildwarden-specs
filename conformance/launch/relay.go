@@ -222,12 +222,7 @@ func execCommand(f target.File, v map[string]string) (argv, env []string, err er
 	if env, err = target.ExpandEnv(f.Exec.Env, v); err != nil {
 		return nil, nil, fmt.Errorf("exec.env: %w", err)
 	}
-	for _, n := range f.Exec.PassEnv {
-		if val, ok := os.LookupEnv(n); ok {
-			env = append(env, n+"="+val)
-		}
-	}
-	return argv, env, nil
+	return argv, passEnv(env, f.Exec.PassEnv), nil
 }
 
 // ociRun is the runtime's command line that runs an oci relay: in the

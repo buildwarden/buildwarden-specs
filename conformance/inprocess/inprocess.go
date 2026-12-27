@@ -3,8 +3,9 @@
 // suite runs, under plain go test, against the harness's own model of the
 // role it tests (the relay cases against package relay's relay in each of
 // its three modes, the collector cases against package collector's collector
-// in each form, and the release cases against the harness's fixture release,
-// package fixture's). It is not a launcher: the target-file format has no
+// in each form, the release cases against the harness's fixture release,
+// package fixture's, the registry cases against its fixture registry, and the
+// client cases against its model client). It is not a launcher: the target-file format has no
 // name for it, and no command can select it.
 //
 // It gives the model, from memory, each thing a launcher gives a real relay
@@ -44,6 +45,7 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
 	"github.com/buildwarden/buildwarden-specs/conformance/launch"
 	"github.com/buildwarden/buildwarden-specs/conformance/memnet"
+	registryfixture "github.com/buildwarden/buildwarden-specs/conformance/registry/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/relay"
 	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
@@ -308,7 +310,9 @@ type Configuration struct {
 // then host mode without a segment (NoSegment), then container mode with no
 // resolver configuration (NoResolverConfig), then vm mode with no address on
 // its build interface (NoPreClaimAddress); for "collector" the eight
-// forms; and for "release" the conforming fixture release. A module's go
+// forms; for "release" the conforming fixture release; for "registry" the
+// conforming fixture registry in each form of base (RegistryForms); and for
+// "client" the model client (Clients). A module's go
 // test runs its suite against each, so that each case runs at least once
 // where it applies.
 func Configurations(role string) []Configuration {
@@ -334,6 +338,14 @@ func Configurations(role string) []Configuration {
 		}
 	case "release":
 		out = append(out, Configuration{Name: "conforming", New: func() (attach.Attachment, error) { return Release(fixture.None) }})
+	case "registry":
+		for _, form := range RegistryForms {
+			out = append(out, Configuration{Name: form, New: func() (attach.Attachment, error) { return Registry(form, registryfixture.None) }})
+		}
+	case "client":
+		for _, c := range Clients {
+			out = append(out, Configuration{Name: c.Name, New: func() (attach.Attachment, error) { return Client(c.Config) }})
+		}
 	}
 	return out
 }

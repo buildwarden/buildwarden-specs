@@ -49,6 +49,10 @@ var Models = []Model{
 	// (package release, and the fixture releases of package
 	// release/fixture).
 	{Directory: "relay-release-forms", Version: "v0.1.0"},
+	// A driver registry and its client (package registry, with the fixture
+	// registries of registry/fixture and the client of
+	// registry/modelclient).
+	{Directory: "driver-registry", Version: "v0.1.0"},
 }
 
 // ModelList is Models as a report names them: each a directory, a space and

@@ -24,7 +24,7 @@ import (
 // settings.
 const (
 	// CaseLimit is how long a case may run. Its context is done then.
-	CaseLimit = 2 * time.Minute
+	CaseLimit = target.CaseLimit
 	// CaseGrace is how long a case whose context is done has to return
 	// before the runner reports it failed and goes on without it.
 	CaseGrace = 10 * time.Second
