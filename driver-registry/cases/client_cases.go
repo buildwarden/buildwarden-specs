@@ -436,7 +436,7 @@ var statementDiffers = runner.Case{
 			}{
 				{"name", func(s *registry.Statement) { s.Name = "other" }},
 				{"version", func(s *registry.Statement) { s.Version = "1.0.1" }},
-				{"spec_version", func(s *registry.Statement) { s.SpecVersion = append(s.SpecVersion, b.unspoken()) }},
+				{"spec_version", func(s *registry.Statement) { s.SpecVersion = append(s.SpecVersion, registry.Integers(b.unspoken())...) }},
 				{"host", on(otherHost)},
 				{"guests", func(s *registry.Statement) { s.Guests = append(s.Guests, "vm:linux/amd64") }},
 				{"external", func(s *registry.Statement) {

@@ -97,7 +97,7 @@ type build struct {
 // statement is a usable driver's, for the host.
 func (b *bench) statement(version string) registry.Statement {
 	return registry.Statement{
-		Name: driver, Version: version, SpecVersion: []int{b.spoken()}, Host: host,
+		Name: driver, Version: version, SpecVersion: registry.Integers(b.spoken()), Host: host,
 		Guests: []string{"container:linux/" + runtime.GOARCH},
 	}
 }
@@ -126,7 +126,7 @@ func on(host string) func(*registry.Statement) {
 }
 
 func speaking(versions ...int) func(*registry.Statement) {
-	return func(s *registry.Statement) { s.SpecVersion = versions }
+	return func(s *registry.Statement) { s.SpecVersion = registry.Integers(versions...) }
 }
 
 func (d *build) yanked(reason string) *build {

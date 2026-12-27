@@ -79,7 +79,7 @@ func Write(dir string, f Fault) error {
 	if err := os.MkdirAll(filepath.Join(dir, registry.DriversDir), 0o755); err != nil {
 		return err
 	}
-	names := registry.Names{RegistryVersion: 1, Names: []string{"finch", "qemu"}}
+	names := registry.Names{RegistryVersion: "1", Names: []string{"finch", "qemu"}}
 	files := map[string]registry.Driver{"finch": finch(f), "qemu": qemu()}
 	switch f {
 	case Unsorted:
@@ -137,10 +137,10 @@ func spoil(b []byte, f Fault) []byte {
 func finch(f Fault) registry.Driver {
 	entry := func(version, host, location string) registry.Entry {
 		return registry.Entry{Statement: registry.Statement{
-			Name: "finch", Version: version, SpecVersion: []int{1}, Host: host, Guests: []string{"container:linux/arm64"},
+			Name: "finch", Version: version, SpecVersion: registry.Integers(1), Host: host, Guests: []string{"container:linux/arm64"},
 		}, Location: location}
 	}
-	d := registry.Driver{RegistryVersion: 1, Name: "finch", Entries: []registry.Entry{
+	d := registry.Driver{RegistryVersion: "1", Name: "finch", Entries: []registry.Entry{
 		entry("0.3.0-rc.1", "darwin/arm64", "https://drivers.invalid/0.3.0-rc.1/finch#sha256:"+digest),
 		entry("0.2.0", "darwin/arm64", "../files/finch-0.2.0#sha256:"+digest),
 		entry("0.2.0", "linux/amd64", "/opt/drivers/finch-0.2.0"),
@@ -148,7 +148,7 @@ func finch(f Fault) registry.Driver {
 		entry("0.1.0", "darwin/arm64", "https://drivers.invalid/0.1.0/finch"),
 	}}
 	e := &d.Entries[1]
-	e.Relay = &registry.Relay{Forms: []string{"oci"}, SpecVersion: []int{1}}
+	e.Relay = &registry.Relay{Forms: []string{"oci"}, SpecVersion: registry.Integers(1)}
 	e.External = &registry.External{Executables: []string{"finch"}, Instructions: "https://drivers.invalid/finch"}
 	d.Entries[4].Yanked = "starts no relay on finch 1.4"
 	switch f {
@@ -176,9 +176,9 @@ func finch(f Fault) registry.Driver {
 }
 
 func qemu() registry.Driver {
-	return registry.Driver{RegistryVersion: 1, Name: "qemu", Entries: []registry.Entry{{
+	return registry.Driver{RegistryVersion: "1", Name: "qemu", Entries: []registry.Entry{{
 		Statement: registry.Statement{
-			Name: "qemu", Version: "1.0.0", SpecVersion: []int{1, 2}, Host: "linux/amd64",
+			Name: "qemu", Version: "1.0.0", SpecVersion: registry.Integers(1, 2), Host: "linux/amd64",
 			Guests: []string{"vm:linux/amd64", "vm:windows/amd64"},
 		}, Location: "https://drivers.invalid/qemu",
 	}}}

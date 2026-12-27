@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"regexp"
 	"slices"
@@ -38,13 +39,22 @@ func encoding(body []byte) error {
 	return nil
 }
 
-// decode is json.Unmarshal with an integer as the schemas have it: a number
-// whose fraction is zero, so that 1.0 is 1. Go's decoder gives no int for it,
-// and its encoder writes that number without the fraction.
+// decode decodes a registry's file into its model v. Every number stays as
+// it is written, in a member the document does not name as well, so one of
+// any size is taken (REG-15, REG-39), and 1.0 is, as the schemas do.
+//
+// It goes through a map because Go also takes a member "Names" for names. A
+// map is written in the order of its keys, where the document's lowercase
+// name comes after such a one, and the last is what v gets.
 func decode(body []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
 	var value any
-	if err := json.Unmarshal(body, &value); err != nil {
+	if err := d.Decode(&value); err != nil {
 		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return errors.New("something follows its JSON value")
 	}
 	b, err := json.Marshal(value)
 	if err != nil {

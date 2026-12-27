@@ -451,7 +451,7 @@ func (c *client) resolve(entries []entry, version string) (entry, error) {
 		switch {
 		case e.yanked != "" && c.fault != PicksYanked,
 			strings.Contains(e.version, "-") && !c.prerelease && c.fault != PicksPrerelease,
-			!slices.Contains(e.specVersion, 1) && c.fault != PicksUnspoken,
+			!slices.Contains(e.specVersion, "1") && c.fault != PicksUnspoken,
 			c.fault == NeedsDigest && !strings.Contains(e.location, "#"):
 			continue
 		}
@@ -623,9 +623,9 @@ func (c *client) compare(e entry, file string) error {
 	if err != nil {
 		return fmt.Errorf("its describe: %w\n%s", err, stderr.Bytes())
 	}
-	var says map[string]any
-	if err := json.Unmarshal(out, &says); err != nil {
-		return fmt.Errorf("its describe is not a JSON object: %w", err)
+	says, err := object(out)
+	if err != nil {
+		return fmt.Errorf("its describe: %w", err)
 	}
 	for _, m := range []string{"name", "version", "spec_version", "host", "guests", "external"} {
 		if a, b := member(says, m), member(e.members, m); a != b {
@@ -636,10 +636,15 @@ func (c *client) compare(e entry, file string) error {
 }
 
 // member is a member of a statement as text that is equal for equal values:
-// an external that needs nothing is an absent one, and what no version of the
+// a spec_version's 1.0 is 1, an external that needs nothing is an absent one, and what no version of the
 // document names is left out of it.
 func member(s map[string]any, name string) string {
 	v := s[name]
+	if name == "spec_version" {
+		if vs, err := versions(v); err == nil {
+			v = vs
+		}
+	}
 	if name == "external" {
 		x, _ := v.(map[string]any)
 		known := map[string]any{}

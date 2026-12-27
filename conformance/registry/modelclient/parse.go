@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/url"
 	"regexp"
 	"slices"
@@ -17,10 +18,40 @@ import (
 type entry struct {
 	version     string
 	host        string
-	specVersion []int
+	specVersion []string // as integer gives them
 	location    string
 	yanked      string
 	members     map[string]any
+}
+
+// object is the one JSON object that body is. Its numbers stay as they are
+// written: a float64 refuses 1e400, also in a member the client does not know
+// (REG-39), and takes a large integer for its neighbour.
+func object(body []byte) (map[string]any, error) {
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
+	var o map[string]any
+	if err := d.Decode(&o); err != nil {
+		return nil, fmt.Errorf("it is not a JSON object: %w", err)
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, errors.New("something follows its JSON object")
+	}
+	return o, nil
+}
+
+// integer is the integer v in decimal digits, the same for 1 and 1.0, or
+// false when v is none.
+func integer(v any) (string, bool) {
+	n, ok := v.(json.Number)
+	if !ok {
+		return "", false
+	}
+	r, ok := new(big.Rat).SetString(n.String())
+	if !ok || !r.IsInt() {
+		return "", false
+	}
+	return r.Num().String(), true
 }
 
 // parse reads a driver file whole, or refuses it whole (REG-38). It ignores
@@ -35,15 +66,11 @@ func (c *client) parse(body []byte, name string) ([]entry, error) {
 	if !utf8.Valid(body) {
 		return nil, errors.New("it is not UTF-8")
 	}
-	d := json.NewDecoder(bytes.NewReader(body))
-	var file map[string]any
-	if err := d.Decode(&file); err != nil {
-		return nil, fmt.Errorf("it is not a JSON object: %w", err)
+	file, err := object(body)
+	if err != nil {
+		return nil, err
 	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil, errors.New("something follows its JSON object")
-	}
-	if v, ok := file["registry_version"].(float64); !ok || v != 1 {
+	if v, ok := integer(file["registry_version"]); !ok || v != "1" {
 		return nil, fmt.Errorf("its registry_version is %v, and this client knows 1", file["registry_version"])
 	}
 	if file["name"] != name {
@@ -166,15 +193,15 @@ func checkLocation(loc string) error {
 }
 
 // versions is an array of positive integers, each once.
-func versions(v any) ([]int, error) {
+func versions(v any) ([]string, error) {
 	list, _ := v.([]any)
-	var out []int
+	var out []string
 	for _, x := range list {
-		f, ok := x.(float64)
-		if n := int(f); !ok || n < 1 || float64(n) != f || slices.Contains(out, n) {
+		n, ok := integer(x)
+		if !ok || n == "0" || strings.HasPrefix(n, "-") || slices.Contains(out, n) {
 			return nil, fmt.Errorf("is %v", v)
 		}
-		out = append(out, int(f))
+		out = append(out, n)
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("is %v", v)

@@ -13,6 +13,7 @@ package registry
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -47,15 +49,29 @@ const (
 	ReadLimit = 30 * time.Second
 )
 
+// Integer is an integer as a registry's file writes it. The document bounds
+// none, and JSON may write 1 as 1.0, so no int of Go's holds every one that a
+// file which conforms can have.
+type Integer = json.Number
+
+// Integers are ns as a file has them.
+func Integers(ns ...int) []Integer {
+	out := make([]Integer, len(ns))
+	for i, n := range ns {
+		out[i] = Integer(strconv.Itoa(n))
+	}
+	return out
+}
+
 // Names is a names file.
 type Names struct {
-	RegistryVersion int      `json:"registry_version"`
+	RegistryVersion Integer  `json:"registry_version"`
 	Names           []string `json:"names"`
 }
 
 // Driver is a driver file.
 type Driver struct {
-	RegistryVersion int     `json:"registry_version"`
+	RegistryVersion Integer `json:"registry_version"`
 	Name            string  `json:"name"`
 	Entries         []Entry `json:"entries"`
 }
@@ -66,7 +82,7 @@ type Driver struct {
 type Statement struct {
 	Name        string    `json:"name"`
 	Version     string    `json:"version"`
-	SpecVersion []int     `json:"spec_version"`
+	SpecVersion []Integer `json:"spec_version"`
 	Host        string    `json:"host"`
 	Guests      []string  `json:"guests"`
 	External    *External `json:"external,omitempty"`
@@ -89,8 +105,8 @@ type Entry struct {
 
 // Relay is what the driver can launch of the relay's release forms.
 type Relay struct {
-	Forms       []string `json:"forms"`
-	SpecVersion []int    `json:"spec_version"`
+	Forms       []string  `json:"forms"`
+	SpecVersion []Integer `json:"spec_version"`
 }
 
 // ErrMissing is wrapped by Read's error for a file the registry does not

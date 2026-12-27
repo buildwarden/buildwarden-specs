@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 }
 
 var statement = registry.Statement{
-	Name: "finch", Version: "0.2.0", SpecVersion: []int{1}, Host: "darwin/arm64",
+	Name: "finch", Version: "0.2.0", SpecVersion: registry.Integers(1), Host: "darwin/arm64",
 	Guests:   []string{"container:linux/arm64"},
 	External: &registry.External{Executables: []string{"finch"}},
 }

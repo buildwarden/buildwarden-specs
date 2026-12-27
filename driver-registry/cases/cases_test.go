@@ -111,36 +111,52 @@ func TestRegistryFaults(t *testing.T) {
 	everyCaseHeld(t, registryCases, held)
 }
 
-// TestIntegerWithAFraction: the suite takes 1.0 for the integer 1, as the
-// schemas do, in every case and wherever a file has an integer.
-func TestIntegerWithAFraction(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	if err := fixture.Write(dir, fixture.None); err != nil {
-		t.Fatal(err)
-	}
-	integer := regexp.MustCompile(`(?m)^(\s*(?:"registry_version": )?[12])(,?)$`)
-	for _, rel := range []string{registry.NamesFile, registry.DriverPlace("finch"), registry.DriverPlace("qemu")} {
-		p := filepath.Join(dir, filepath.FromSlash(rel))
-		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !integer.Match(b) {
-			t.Fatalf("%s has no integer to write with a fraction:\n%s", rel, b)
-		}
-		if err := os.WriteFile(p, integer.ReplaceAll(b, []byte("$1.0$2")), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	a, err := launch.NewRegistry(t.Name(), dir, "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rep := run(t, a, registryCases); rep.Failed() {
-		var b bytes.Buffer
-		_ = rep.Write(&b)
-		t.Errorf("the registry does not pass:\n%s", b.String())
+// TestNumbers: a registry that conforms passes every case however its
+// numbers are written. The suite takes 1.0 for the integer 1, as the schemas
+// do, and a number that no int or float64 holds, both in a spec_version,
+// whose integers have no bound (REG-15), and in a member the document does
+// not name (REG-39).
+func TestNumbers(t *testing.T) {
+	drivers := []string{registry.DriverPlace("finch"), registry.DriverPlace("qemu")}
+	all := append([]string{registry.NamesFile}, drivers...)
+	for name, edit := range map[string]struct {
+		files []string
+		find  *regexp.Regexp
+		with  string
+	}{
+		"an integer with a fraction":        {all, regexp.MustCompile(`(?m)^(\s*(?:"registry_version": )?[12])(,?)$`), "$1.0$2"},
+		"a large number in unknown members": {all, regexp.MustCompile(`"(registry_version|version|forms)":`), `"later": [1e400, -1e400, 9223372036854775808, 0.1e-400], "$1":`},
+		"large integers in spec_version":    {drivers, regexp.MustCompile(`"spec_version": \[`), `"spec_version": [9223372036854775807, 9223372036854775808, 1e400,`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := fixture.Write(dir, fixture.None); err != nil {
+				t.Fatal(err)
+			}
+			for _, rel := range edit.files {
+				p := filepath.Join(dir, filepath.FromSlash(rel))
+				b, err := os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !edit.find.Match(b) {
+					t.Fatalf("%s has nothing that matches %s:\n%s", rel, edit.find, b)
+				}
+				if err := os.WriteFile(p, edit.find.ReplaceAll(b, []byte(edit.with)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a, err := launch.NewRegistry(t.Name(), dir, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep := run(t, a, registryCases); rep.Failed() {
+				var b bytes.Buffer
+				_ = rep.Write(&b)
+				t.Errorf("the registry does not pass:\n%s", b.String())
+			}
+		})
 	}
 }
 
