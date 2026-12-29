@@ -6,6 +6,8 @@ it will be released as.
 
 ## v0.2.0
 
+- The ledger's specification is linked where it is now, `build-ledger/` of this
+  repository. No requirement changes.
 - COLLOUT-26 is narrowed: the relay opens `PUT /v1/ledger` before it sends
   any output of the build (an artifact, a capture or the console), no longer
   before every other output of the session. `PUT /v1/environment`, which a

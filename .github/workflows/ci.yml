@@ -30,3 +30,5 @@ jobs:
       - run: make check
         env:
           PROGRAM: ${{ startsWith(github.base_ref || github.ref_name, 'program/') && '1' || '' }}
+          # The branch a pull request goes to, or the one pushed.
+          INTO: ${{ github.base_ref || github.ref_name }}

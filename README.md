@@ -15,7 +15,8 @@ page says which package implements each seam there.
 
 Each directory is one specification: its document `v1.md`, its JSON Schemas
 and OpenAPI descriptions, its suite in `cases/`, the command that runs the
-suite, and its `CHANGELOG.md`. A release of a specification is a tag
+suite, and its `CHANGELOG.md`; the ledger's ten (seam 4) have no suite and no
+command (**The ledger's documents**, below). A release of a specification is a tag
 `<directory>/vX.Y.Z` on `main` (**Releases**, below).
 
 | Seam | Specification | Requirement prefix | Newest release |
@@ -24,6 +25,16 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 | 2, the outputs a collector stores | [`collector-outputs`](collector-outputs/v1.md) | `COLLOUT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/collector-outputs/v0.1.0); `v0.2.0` is next |
 | 2, the inputs and signals a collector serves | [`collector-inputs`](collector-inputs/v1.md) | `COLLIN` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/collector-inputs/v0.1.0); `v0.2.0` is next |
 | 3, the relay's guest API | [`relay-guest-api`](relay-guest-api/v1.md) | `GUEST` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/relay-guest-api/v0.1.0); `v0.2.0` is next |
+| 4, the ledger's wire format | [`build-ledger`](build-ledger/v1.md) | None | Not yet released |
+| 4, the metadata of an HTTP channel's open record | [`metadata-http-open`](metadata-http-open/v1.md) | None | Not yet released |
+| 4, the metadata of HTTP headers | [`metadata-http-headers`](metadata-http-headers/v1.md) | None | Not yet released |
+| 4, the metadata of an HTTP body | [`metadata-http-body`](metadata-http-body/v1.md) | None | Not yet released |
+| 4, the metadata of an artifact | [`metadata-artifact`](metadata-artifact/v1.md) | None | Not yet released |
+| 4, the metadata of a record without its own | [`metadata-redacted`](metadata-redacted/v1.md) | None | Not yet released |
+| 4, the metadata of the environment | [`metadata-environment`](metadata-environment/v1.md) | None | Not yet released |
+| 4, the metadata of the environment in old ledgers | [`metadata-environment-container`](metadata-environment-container/v1.md) | None | Not yet released |
+| 4, the environment payload `oci-image/v1` | [`environment-oci-image`](environment-oci-image/v1.md) | None | Not yet released |
+| 4, the environment payload `vm-disk-chain/v1` | [`environment-vm-disk-chain`](environment-vm-disk-chain/v1.md) | None | Not yet released |
 | 5, the executor's `initialize` | [`executor-initialize`](executor-initialize/v1.md) | `INIT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/executor-initialize/v0.1.0) |
 | 6, the bootstrap config | [`bootstrap-config`](bootstrap-config/v1.md) | `BOOTCFG` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/bootstrap-config/v0.1.0); `v0.2.0` is next |
 | 8, the relay's release forms | [`relay-release-forms`](relay-release-forms/v1.md) | `FORM` | Not yet released |
@@ -34,13 +45,12 @@ suite, and its `CHANGELOG.md`. A release of a specification is a tag
 
 `conformance/` is not a specification: it is the harness the suites share,
 a Go module released under its own tags `conformance/vX.Y.Z`, with no
-requirements and no binaries of its own.
+requirements and no binaries of its own. Nor is `ledgercheck/`, the checks of
+the ledger's documents, which is never tagged.
 
-The build ledger's format and its metadata schemas (seam 4) are specified in
-[buildwarden/buildwarden under `specs/`](https://github.com/buildwarden/buildwarden/tree/main/specs)
-and move here at milestone M6. Until then these directory names are reserved
-for them: `build-ledger/`, `metadata-<name>/` and `environment-<type>/`. The
-name `driver-contract/` is reserved for the driver contract (seam 9).
+The name `driver-contract/` is reserved for the driver contract (seam 9), which
+is specified in
+[buildwarden/buildwarden](https://github.com/buildwarden/buildwarden/tree/main/specs/driver-contract).
 
 ## Implementations
 
@@ -58,9 +68,19 @@ one that carries its Linux VM image, its Hyper-V disk and its container image. T
 `relay-release-forms`, and its document lists how they differ (Known
 divergences).
 
+## The ledger's documents
+
+The ten directories of seam 4, `build-ledger/`, `metadata-<name>/` and
+`environment-<type>/`, came here from buildwarden/buildwarden as they were.
+They are the one specification here with no numbered requirements, no suite and
+no command, so the conventions below do not hold in them, but for **Versions**.
+Their index, their layout, the policy of their `$id`s and their rule,
+RELAY-05, are in [`build-ledger/README.md`](build-ledger/README.md), and
+`make check-ledger` holds them to it.
+
 ## Conventions
 
-These hold in every specification directory.
+These hold in every other specification directory.
 
 - **The document.** `v<N>.md` is version `N` of the protocol or format. Every
   document has the same sections, in this order: Scope and roles; Transport;
@@ -397,6 +417,10 @@ new release of the directory at fault.
   `SHA256SUMS`. A binary carries the harness its release names, and so does a
   build from a `go.mod` that names the tag: `go install` builds exactly what
   the tag serves, with the versions its `go.mod` lists.
+- **A release of a ledger directory** has the section of its `CHANGELOG.md`
+  as its notes and attaches nothing: it has no command. Before a tag of one is
+  released, the workflow checks it with `ledgercheck/`, by the rules for every
+  tag.
 - **The harness's release**, `conformance/vX.Y.Z`, attaches nothing. Its tag
   is pushed before the tags of the specifications that name it, because
   `go install` resolves it.
@@ -439,7 +463,18 @@ new release of the directory at fault.
 - **Tags are pushed one to a push,** because a push of more than three tags
   starts no workflow run. A run that was missed or that failed is made again
   by hand, `release` with the existing tag as its input, without touching
-  the tag.
+  the tag. The ledger's ten directories are tagged in one round, at one
+  version and one commit, by this command, in a clone of this repository:
+
+  ```sh
+  for d in build-ledger metadata-artifact metadata-environment metadata-environment-container metadata-http-body \
+    metadata-http-headers metadata-http-open metadata-redacted environment-oci-image environment-vm-disk-chain; do
+    git tag -a -m "$d/<version>" "$d/<version>" <commit> && git push origin "refs/tags/$d/<version>" || break
+  done
+  ```
+
+  It stops at the first that fails; run it again without the directories
+  already pushed. A later change of one directory is a tag of that one alone.
 
 The `implementations` workflow, weekly and on demand, runs the newest release
 of each specification's suite against each known implementation at its newest
@@ -455,9 +490,13 @@ named so in the table and nothing is run against it.
 
 The eleven specifications' modules and the harness's form one workspace, `go.work`, whose `replace` line names
 the harness version in progress, the one at the head of
-`conformance/CHANGELOG.md`.
+`conformance/CHANGELOG.md`. The ledger's ten modules and `ledgercheck/` are
+outside it, and are built with `GOWORK=off`: they require nothing of the
+harness.
 
 - `make check` runs everything `ci` runs.
+- `make check-ledger`, a part of it, checks the ledger's documents alone. For a
+  change to a branch other than `main`, `INTO=<branch>` names it.
 - `make tidy` tidies each module's `go.mod` and `go.sum`. Run it instead of
   `go mod tidy`: a specification names a harness version that has no tag until
   it is released, which `go mod tidy` alone cannot resolve.

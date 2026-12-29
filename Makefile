@@ -1,4 +1,4 @@
-.PHONY: check check-docs check-suite check-coverage check-modules check-tidy check-release tidy vet test
+.PHONY: check check-ledger check-docs check-suite check-coverage check-modules check-tidy check-release tidy vet test
 
 # The eleven specifications, each a Go module in its own directory, and the
 # harness they share. Every target that works on modules goes through these,
@@ -6,6 +6,13 @@
 # specification is added to this line alone.
 SPECS := bootstrap-config collector-inputs collector-outputs driver-registry executor-initialize relay-claim relay-guest-api relay-release-forms relay-shape-hyperv-vm relay-shape-linux-vm relay-shape-oci-image
 MODULES := conformance $(SPECS)
+
+# The ledger format's directories, each a Go module that requires nothing.
+# They are not in SPECS or in go.work: they have no suite, no command and no
+# numbered requirements, which is what the targets over SPECS check.
+# check-ledger holds them to RELAY-05 (build-ledger/README.md), and the release
+# workflow reads LEDGER from here.
+LEDGER := build-ledger metadata-artifact metadata-environment metadata-environment-container metadata-http-body metadata-http-headers metadata-http-open metadata-redacted environment-oci-image environment-vm-disk-chain
 HARNESS := github.com/buildwarden/buildwarden-specs/conformance
 
 # The repository's own checks, run from the root through the workspace.
@@ -19,10 +26,16 @@ BASE ?= origin/main
 # program's rules (speccheck release -program). ci sets it on program/**.
 PROGRAM ?=
 
+# The branch the change goes to, when it is known: ci sets it, and the
+# development loop names it in WF_TRUNK. check-ledger measures a schema and its
+# document from it, and from BASE without it, and refuses a working draft of
+# the ledger format that goes to main.
+INTO ?= $(WF_TRUNK)
+
 # Everything ci runs. Each module is built from the working tree, through
 # go.work, so a change to the harness is tested against every specification's
 # cases.
-check: check-docs vet test check-coverage check-modules check-tidy check-release
+check: check-docs vet test check-coverage check-modules check-tidy check-release check-ledger
 
 # The checks that read documents only, over the eleven directories: layout,
 # headers and sections, requirement identifiers and lists, schemas and
@@ -85,6 +98,20 @@ check-tidy:
 check-release:
 	@echo "speccheck release: from $(BASE)$(if $(PROGRAM), (a program trunk's change))"; \
 	$(SPECCHECK) release -base $(BASE) $(if $(PROGRAM),-program) $(SPECS)
+
+# The ledger format's documents, in LEDGER: each module builds, and
+# ledgercheck, whose own tests run first, checks the documents, the schemas,
+# that the two change together, and the versions (the package comment of
+# ledgercheck/ lists what). It is built outside the workspace, as the modules
+# are: go.work may use no module but the harness and SPECS.
+check-ledger: export GOWORK = off
+check-ledger:
+	@set -e; for m in $(LEDGER); do echo "go vet: $$m"; (cd $$m && go vet ./... && go mod tidy -diff); done
+	@echo "go vet, go test: ledgercheck"; cd ledgercheck && go vet ./... && go mod tidy -diff && go test ./...
+	@set -e; cd ledgercheck; \
+	go run . docs $(if $(INTO),-into $(INTO)) $(LEDGER); \
+	go run . pairs -base $(if $(INTO),origin/$(INTO),$(BASE)) $(LEDGER); \
+	go run . release -base $(BASE) $(if $(PROGRAM),-program) $(LEDGER)
 
 vet:
 	@set -e; for m in $(MODULES); do echo "go vet: $$m"; (cd $$m && go vet ./...); done

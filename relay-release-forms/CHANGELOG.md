@@ -39,3 +39,5 @@ it will be released as.
 - G3 is deleted: the Go relay's VM init brings its build interface up
   unaddressed and takes its upstream address by DHCP, which the amended
   FORM-32 allows.
+- The ledger's specification is linked where it is now, `build-ledger/` of this
+  repository. No requirement changes.
