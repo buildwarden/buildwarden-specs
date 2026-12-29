@@ -11,6 +11,11 @@ run-name: release ${{ inputs.tag || github.ref_name }}
 # release with SHA256SUMS. A tag conformance/vX.Y.Z releases the harness,
 # which has no binary: its run checks the tag and attaches nothing.
 #
+# A directory of the ledger format (the Makefile's LEDGER) has no command and
+# requires no harness. Its tag, of a release or of a pre-release, is checked by
+# ledgercheck in place of speccheck, by the same rules, and is published with
+# its section of the CHANGELOG.md and nothing attached.
+#
 # A pre-release is a tag <directory>/vX.Y.Z-dev.N or <directory>/vX.Y.Z-rc.N,
 # N counting from 1, the harness's included, which the development loop
 # pushes on the program trunk, program/componentization (FLOW-20). Any other
@@ -105,19 +110,36 @@ jobs:
           # shellcheck disable=SC2016 # $(SPECS) is make's, not the shell's
           read -ra specs <<< "$(make -s --no-print-directory --eval='workflow-specs: ; @echo $(SPECS)' workflow-specs)"
           [ ${#specs[@]} -gt 0 ] || { echo "the Makefile at $TAG names no SPECS" >&2; exit 1; }
-          go run ./conformance/internal/speccheck tag -main origin/main -program "origin/$PROGRAM" $PUSHED "$TAG" "${specs[@]}"
+          # The ledger's directories, read the same way. A tag from before they
+          # were here has none.
+          # shellcheck disable=SC2016 # $(LEDGER) is make's, not the shell's
+          read -ra ledger <<< "$(make -s --no-print-directory --eval='workflow-ledger: ; @echo $(LEDGER)' workflow-ledger)"
           dir=${TAG%/*}
+          command=true
+          case " ${ledger[*]} " in
+            *" $dir "*)
+              command=false
+              (cd ledgercheck && GOWORK=off go run . tag -main origin/main -program "origin/$PROGRAM" $PUSHED "$TAG" "${ledger[@]}")
+              ;;
+            *)
+              [ "$dir" != conformance ] || command=false
+              go run ./conformance/internal/speccheck tag -main origin/main -program "origin/$PROGRAM" $PUSHED "$TAG" "${specs[@]}"
+              ;;
+          esac
           version=${TAG##*/}
           release=${version%%-*}
           prerelease=false
           [ "$version" != "$release" ] && prerelease=true
           echo "DIR=$dir" >> "$GITHUB_ENV"
+          echo "COMMAND=$command" >> "$GITHUB_ENV"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "RELEASE=$release" >> "$GITHUB_ENV"
           echo "PRERELEASE=$prerelease" >> "$GITHUB_ENV"
 
+      # COMMAND is false for the harness and for a ledger directory, which have
+      # no command to build or attach.
       - name: Build the command for each operating system and architecture
-        if: env.DIR != 'conformance'
+        if: env.COMMAND == 'true'
         run: |
           set -eu
           cmd="github.com/buildwarden/buildwarden-specs/$DIR/cmd/bw-conformance-$DIR"
@@ -156,7 +178,7 @@ jobs:
           cat SHA256SUMS
           go version -m "bw-conformance-${DIR}_${VERSION}_linux_amd64"
 
-      - name: Attach the binaries to the tag's release
+      - name: Publish the release, with the binaries where it has a command
         if: env.DIR != 'conformance' && env.PRERELEASE == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -166,11 +188,18 @@ jobs:
           # The release notes are the version's section of the CHANGELOG.md.
           awk -v v="## $VERSION" '$0 == v { on = 1; next } on && /^## / { exit } on' \
             "$DIR/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
+          # A ledger directory attaches nothing.
+          assets=()
+          if [ "$COMMAND" = true ]; then
+            assets=("$RUNNER_TEMP"/assets/*)
+          fi
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" --clobber "$RUNNER_TEMP"/assets/*
+            if [ ${#assets[@]} -gt 0 ]; then
+              gh release upload "$TAG" --clobber "${assets[@]}"
+            fi
           else
             gh release create "$TAG" --verify-tag --title "$TAG" \
-              --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/assets/*
+              --notes-file "$RUNNER_TEMP/notes.md" "${assets[@]}"
           fi
 
       - name: Publish the pre-release, never marked latest
@@ -193,9 +222,10 @@ jobs:
               cat "$RUNNER_TEMP/section.md"
             fi
           } > "$RUNNER_TEMP/notes.md"
-          # The harness has no binaries: its pre-release attaches nothing.
+          # The harness and a ledger directory have no binaries: their
+          # pre-releases attach nothing.
           assets=()
-          if [ "$DIR" != conformance ]; then
+          if [ "$COMMAND" = true ]; then
             assets=("$RUNNER_TEMP"/assets/*)
           fi
           if gh release view "$TAG" > /dev/null 2>&1; then

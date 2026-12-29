@@ -6,6 +6,8 @@ it will be released as.
 
 ## v0.2.0
 
+- The ledger's specification is linked where it is now, `build-ledger/` of this
+  repository. No requirement changes.
 - CLAIM-57 is new: the optional field `trailing_download_timeout_seconds`,
   how long the relay waits when the build completes for the exchanges still
   in progress (`relay-guest-api` GUEST-61): 0, as when absent, not at all; a

@@ -6,6 +6,8 @@ it will be released as.
 
 ## v0.2.0
 
+- The ledger's specification is linked where it is now, `build-ledger/` of this
+  repository. No requirement changes.
 - Notes only, no requirement of the relay changes: the executor saves the
   truststore of `/ca.jks` as served (`executor-initialize` v0.2.0, INIT-27)
   and learns that a relay does not serve it from its `404`.
