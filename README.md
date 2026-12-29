@@ -469,12 +469,16 @@ new release of the directory at fault.
   ```sh
   for d in build-ledger metadata-artifact metadata-environment metadata-environment-container metadata-http-body \
     metadata-http-headers metadata-http-open metadata-redacted environment-oci-image environment-vm-disk-chain; do
-    git tag -a -m "$d/<version>" "$d/<version>" <commit> && git push origin "refs/tags/$d/<version>" || break
+    git ls-remote --exit-code origin "refs/tags/$d/<version>" && continue
+    git tag -f -a -m "$d/<version>" "$d/<version>" <commit> && git push origin "refs/tags/$d/<version>" || break
   done
   ```
 
-  It stops at the first that fails; run it again without the directories
-  already pushed. A later change of one directory is a tag of that one alone.
+  It stops at the first that fails; run it again as it is, with the same
+  version and commit, until it ends without an error. It passes over a tag the
+  remote already has, printing its line, and never moves one there: `-f`
+  replaces a local tag only, such as one whose push failed. A later change of
+  one directory is a tag of that one alone.
 
 The `implementations` workflow, weekly and on demand, runs the newest release
 of each specification's suite against each known implementation at its newest
