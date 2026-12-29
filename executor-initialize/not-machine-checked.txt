@@ -1,48 +1,48 @@
 # The requirements of executor-initialize/v1.md that no case checks, one to a line: the
 # identifier, a space and the reason (see the README's conventions). The
 # specification has no suite yet, so every requirement is listed here.
-INIT-1 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-2 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-3 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-4 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-5 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-6 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-7 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-8 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-9 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-10 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-11 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-12 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-13 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-14 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-15 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-16 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-17 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-18 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-19 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-20 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-21 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-22 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-23 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-24 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-25 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-26 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-27 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-28 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-29 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-30 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-31 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-32 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-33 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-34 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-35 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-36 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-37 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-38 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-39 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-40 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-41 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-42 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-43 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-44 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
-INIT-45 The executor's suite is S2's item's, which changes what initialize does (a11 of the seam-specs design), and no case runs the executor before it.
+INIT-1 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-2 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-3 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-4 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-5 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-6 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-7 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-8 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-9 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-10 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-11 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-12 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-13 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-14 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-15 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-16 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-17 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-18 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-19 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-20 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-21 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-22 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-23 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-24 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-25 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-26 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-27 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-28 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-29 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-30 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-31 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-32 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-33 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-34 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-35 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-36 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-37 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-38 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-39 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-40 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-41 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-42 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-43 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-44 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+INIT-45 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).

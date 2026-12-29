@@ -6,6 +6,9 @@ it will be released as.
 
 ## v0.2.0
 
+- Notes only, no requirement of the relay changes: the executor saves the
+  truststore of `/ca.jks` as served (`executor-initialize` v0.2.0, INIT-27)
+  and learns that a relay does not serve it from its `404`.
 - GUEST-61 is new: at the completion the relay stops taking requests it
   would record, waits for the exchanges in progress as the claim's
   `trailing_download_timeout_seconds` says (`relay-claim` v0.2.0, CLAIM-57),
