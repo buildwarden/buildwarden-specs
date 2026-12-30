@@ -44,6 +44,7 @@ var Cases = []runner.Case{
 	exclusiveUnwritable,
 	exclusiveLinks,
 	exclusiveHook,
+	exclusiveHookLinks,
 	appendTool,
 	appendNoTool,
 	appendFails,

@@ -10,24 +10,69 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/runner"
 )
 
-// eachRootFile runs the shell function root on each file of INIT-19 that is
-// there, and on each certificate-hash link of the directories that leads to one.
-const eachRootFile = `
+// show prints a file under its name, for shown to read.
+const show = `show() { printf '\n=== %s\n' "$1"; cat "$1" || echo "` + unreadable + `"; }`
+
+const unreadable = "(this cannot be read)"
+
+// rootFiles shows each file of INIT-19 that is there, and what each
+// certificate-hash link of the directories leads to, if it leads to anything.
+const rootFiles = show + `
 for f in /etc/ssl/cert.pem /etc/pki/tls/cert.pem /etc/pki/tls/certs/ca-bundle.crt \
 	/etc/pki/ca-trust/extracted/pem/*-ca-bundle.pem /etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt \
 	/etc/ssl/certs/*.crt /etc/ssl/certs/*.pem /etc/pki/ca-trust/extracted/pem/directory-hash/*; do
-	[ ! -e "$f" ] || root "$f"
+	[ ! -e "$f" ] || show "$f"
 done
 for f in /etc/ssl/certs/*.[0-9]* /etc/pki/tls/certs/*.[0-9]*; do
-	[ ! -L "$f" ] || [ ! -e "$f" ] || root "$f"
+	[ ! -L "$f" ] || [ ! -e "$f" ] || show "$f"
 done`
 
-// rootFiles prints each of those files with the number of certificates in it.
-// A guest whose build has added no root has 1 everywhere.
-const rootFiles = `root() { printf '%s %s\n' "$(grep -c -e '^-----BEGIN .*CERTIFICATE-----' "$1" || true)" "$1"; }` + eachRootFile
+// rootFile is one of those files, with the certificates in it.
+type rootFile struct {
+	path     string
+	readable bool
+	certs    [][]byte // in DER
+}
 
-// allRoots prints what they hold.
-const allRoots = `root() { cat "$1"; }` + eachRootFile
+// shown reads what show printed. A file is judged by the certificates in it, in
+// PEM or in OpenSSL's trusted form of it, and not by its bytes: the document says
+// which certificates a file holds, and its comments, say, are the agent's.
+func shown(out string) []rootFile {
+	var files []rootFile
+	for i, part := range strings.Split("\n"+out, "\n=== ") {
+		if i == 0 {
+			continue // what comes before the first name
+		}
+		name, content, _ := strings.Cut(part, "\n")
+		f := rootFile{path: name, readable: !strings.HasSuffix(content, unreadable+"\n")}
+		for rest := []byte(content); ; {
+			var b *pem.Block
+			if b, rest = pem.Decode(rest); b == nil {
+				break
+			}
+			if strings.HasSuffix(b.Type, "CERTIFICATE") {
+				f.certs = append(f.certs, b.Bytes)
+			}
+		}
+		files = append(files, f)
+	}
+	return files
+}
+
+// is says whether der, from a file, is the certificate. The trusted form has
+// what the certificate is trusted for after it.
+func is(der, cert []byte) bool { return bytes.HasPrefix(der, cert) }
+
+// alone says whether the file holds the relay's certificate and no other.
+func (f rootFile) alone(g *executor.Guest) bool {
+	return len(f.certs) == 1 && !f.other(g)
+}
+
+// other says whether the file holds a certificate that is not the relay's, or
+// cannot be read, so that nothing says what it holds.
+func (f rootFile) other(g *executor.Guest) bool {
+	return !f.readable || slices.ContainsFunc(f.certs, func(c []byte) bool { return !is(c, g.RelayDER()) })
+}
 
 // keptHashLinks prints the certificate-hash links that lead nowhere, which are
 // those of the roots that exclusive took away. A reinstall of a package that
@@ -48,14 +93,13 @@ done`
 // by what its bundles hold.
 func onlyRelay(t *runner.T, g *executor.Guest, when string) {
 	trusts(t, g, when, true, false)
-	seen := 0
-	for l := range strings.Lines(must(t, g, rootFiles)) {
-		seen++
-		if n, f, _ := strings.Cut(strings.TrimSpace(l), " "); n != "1" {
-			t.Errorf("%s: %s: %s has %s certificates, want the relay's alone", g.System.Name, when, f, n)
+	files := shown(must(t, g, rootFiles))
+	for _, f := range files {
+		if !f.alone(g) {
+			t.Errorf("%s: %s: %s has %d certificates, want the relay's alone", g.System.Name, when, f.path, len(f.certs))
 		}
 	}
-	if seen == 0 {
+	if len(files) == 0 {
 		t.Errorf("%s: %s: the guest has no roots at all", g.System.Name, when)
 	}
 }
@@ -66,14 +110,11 @@ func onlyRelay(t *runner.T, g *executor.Guest, when string) {
 func relayAndOwn(t *runner.T, g *executor.Guest, when string) {
 	trusts(t, g, when, true, true)
 	others := map[string]bool{}
-	for rest := []byte(must(t, g, allRoots)); ; {
-		var b *pem.Block
-		if b, rest = pem.Decode(rest); b == nil {
-			break
-		}
-		// OpenSSL's trusted form has what the root is trusted for after it.
-		if !bytes.HasPrefix(b.Bytes, g.RelayDER()) && !bytes.HasPrefix(b.Bytes, g.SecondDER()) {
-			others[string(b.Bytes)] = true
+	for _, f := range shown(must(t, g, rootFiles)) {
+		for _, c := range f.certs {
+			if !is(c, g.RelayDER()) && !is(c, g.SecondDER()) {
+				others[string(c)] = true
+			}
 		}
 	}
 	if len(others) > 0 {
@@ -233,19 +274,25 @@ var oneFile = []string{"/etc/ssl/cert.pem", "/etc/pki/tls/cert.pem", "/etc/pki/t
 // otherLink is a certificate-hash link of another root's.
 const otherLink = "/01234567.0"
 
-// otherRoots prints each certificate file and link in the guest that is not the
-// relay's CA alone: the bundles it is told, and what the directories of
-// certificates have beside them.
-const otherRoots = `ca=` + caFile + `
-for f in "$@"; do cmp -s "$ca" "$f" || echo "$f"; done
+// certificateFiles shows the files it is told, and each file and link that the
+// directories of certificates have beside them.
+const certificateFiles = show + `
+for f in "$@"; do show "$f"; done
 for f in /etc/ssl/certs/* /etc/pki/tls/certs/*.[0-9]* /etc/pki/ca-trust/extracted/pem/directory-hash/*; do
-	[ ! -e "$f" ] && [ ! -L "$f" ] || cmp -s "$ca" "$f" || echo "$f"
+	[ ! -e "$f" ] && [ ! -L "$f" ] || show "$f"
 done`
 
+// onlyCA holds the files it is told to the relay's certificate alone, and those
+// beside them to no other. It compared their bytes with the CA file's before,
+// which the document does not ask. What it is there for still fails: another root
+// in any of them, a bundle without the relay's, and a file that cannot be read, as
+// a link that leads nowhere.
 func onlyCA(t *runner.T, g *executor.Guest, when string, files ...string) {
-	r := exits(t, g, 0, executor.Command{Args: append([]string{"/bin/sh", "-c", otherRoots, "sh"}, files...)})
-	if r.Stdout != "" {
-		t.Errorf("%s these do not hold the relay's certificate alone:\n%s", when, r.Stdout)
+	r := exits(t, g, 0, executor.Command{Args: append([]string{"/bin/sh", "-c", certificateFiles, "sh"}, files...)})
+	for i, f := range shown(r.Stdout) {
+		if f.other(g) || i < len(files) && !f.alone(g) {
+			t.Errorf("%s: %s: %s does not hold the relay's certificate alone: it has %d", g.System.Name, when, f.path, len(f.certs))
+		}
 	}
 }
 
@@ -257,23 +304,64 @@ var exclusiveHook = runner.Case{
 	Cites: []string{"INIT-19"},
 	Role:  roleExecutor,
 	Run: func(t *runner.T) {
-		g := t.Guest(executor.Setup{})
-		others := func() {
-			for _, f := range slices.Concat(oneFile, []string{"/usr/share/other-roots.pem",
-				"/etc/pki/ca-trust/extracted/pem/directory-hash/other.pem"}) {
-				write(t, g, f, string(g.Second()), "644")
+		for _, s := range hookSystems {
+			g := t.Guest(executor.Setup{System: s})
+			others := func() {
+				for _, f := range slices.Concat(oneFile, []string{"/usr/share/other-roots.pem",
+					"/etc/pki/ca-trust/extracted/pem/directory-hash/other.pem"}) {
+					write(t, g, f, string(g.Second()), "644")
+				}
+				must(t, g, "for d in /etc/pki/tls/certs /etc/pki/ca-trust/extracted/pem/directory-hash; do "+
+					"ln -s /usr/share/other-roots.pem $d"+otherLink+"; done")
 			}
-			must(t, g, "for d in /etc/pki/tls/certs /etc/pki/ca-trust/extracted/pem/directory-hash; do "+
-				"ln -s /usr/share/other-roots.pem $d"+otherLink+"; done")
+			others()
+			secondTrusted(t, g)
+			exits(t, g, 0, g.Initialize())
+			onlyCA(t, g, "after initialize", oneFile...)
+			others()
+			must(t, g, s.Update)
+			onlyCA(t, g, "after "+s.Update, oneFile...)
+			trusts(t, g, "after "+s.Update, true, false)
 		}
-		others()
-		secondTrusted(t, g)
-		exits(t, g, 0, g.Initialize())
-		onlyCA(t, g, "after initialize", oneFile...)
-		others()
-		must(t, g, g.System.Update)
-		onlyCA(t, g, "after "+g.System.Update, oneFile...)
-		trusts(t, g, "after "+g.System.Update, true, false)
+	},
+}
+
+// hookSystems are those with update-ca-certificates, whose shell and tools the
+// hook runs with: Debian's are GNU's, and Alpine's Busybox's.
+var hookSystems = []executor.System{executor.Debian, executor.Alpine}
+
+// exclusiveHookLinks: a relative link leads from the directory it is in, and not
+// from the one the build runs update-ca-certificates in. The link here leads to a
+// file that exclusive removes first, since it has another root and is of the
+// directory that has the CA alone; Busybox's readlink -f gives such a path from
+// the working directory, and with no error.
+var exclusiveHookLinks = runner.Case{
+	Name:  "the hook of update-ca-certificates writes through relative links, whatever directory it runs in",
+	Cites: []string{"INIT-19"},
+	Role:  roleExecutor,
+	Run: func(t *runner.T) {
+		const inCerts, roots = "/etc/ssl/certs/ca-bundle.crt", "/etc/ssl/certs/other-roots.crt"
+		for _, s := range hookSystems {
+			g := t.Guest(executor.Setup{System: s})
+			write(t, g, roots, string(g.Second()), "644")
+			// A working directory where the wrong path can be written.
+			must(t, g, "ln -s other-roots.crt "+inCerts+" && ln -sf certs/ca-bundle.crt /etc/ssl/cert.pem && mkdir -p /src/certs")
+			links := must(t, g, systemLinks)
+			exits(t, g, 0, g.Initialize())
+			onlyCA(t, g, "after initialize", inCerts, "/etc/ssl/cert.pem")
+			write(t, g, roots, string(g.Second()), "644")
+			update := executor.Shell(s.Update)
+			update.Dir = "/src"
+			exits(t, g, 0, update)
+			when := "after " + s.Update + " in /src"
+			onlyCA(t, g, when, inCerts, "/etc/ssl/cert.pem")
+			if got := must(t, g, systemLinks); got != links {
+				t.Errorf("%s: %s the system's links, which were\n%s\nare\n%s", s.Name, when, links, got)
+			}
+			if got := must(t, g, "find /src ! -type d"); got != "" {
+				t.Errorf("%s: %s the working directory has\n%s", s.Name, when, got)
+			}
+		}
 	},
 }
 

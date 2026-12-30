@@ -139,21 +139,44 @@ func put(p string, b []byte) error {
 	return errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, b, 0o644))
 }
 
+// trustedFile has the CA in OpenSSL's trusted form, what it is trusted for, here
+// everything, after the certificate. Red Hat's own tool writes ca-bundle.trust.crt
+// so, and so does the model, for the cases to take it: the document asks for the
+// certificate there, and not for the CA file's bytes.
+const trustedFile = dataDir + "/relay-trusted.pem"
+
+func trustedForm(ca []byte) []byte {
+	block, _ := pem.Decode(ca)
+	return pem.EncodeToMemory(&pem.Block{Type: "TRUSTED CERTIFICATE",
+		Bytes: append(bytes.Clone(block.Bytes), 0x30, 0x00)}) // an empty X509_CERT_AUX
+}
+
 // The model leaves the work to one shell script, which exclusive runs now and
 // update-ca-certificates runs again as its hook. HASH is the certificate's
 // subject hash.
 const restore = `#!/bin/sh
 set -e
 ca=` + caFile + `
-new() { rm -f "$1" || :; cat "$ca" > "$1"; }
+trusted=` + trustedFile + `
+new() {
+	mkdir -p "$(dirname "$1")"
+	rm -f "$1" || :
+	case $1 in */ca-bundle.trust.crt) cat "$trusted" ;; *) cat "$ca" ;; esac > "$1"
+}
+follow() { # where a link leads, whether or not that is there
+	t=$1 left=40
+	while [ -L "$t" ] && [ $left -gt 0 ]; do
+		left=$((left - 1)) n=$(readlink "$t")
+		case $n in /*) t=$n ;; *) t=$(dirname "$t")/$n ;; esac
+	done
+	[ ! -L "$t" ] && echo "$t"
+}
 put() {
-	t=$(readlink -f "$1") || t=
 	if [ -L "$1" ]; then
-		if [ -n "$t" ] && (new "$t") 2>/dev/null; then return; fi
+		if t=$(follow "$1") && (new "$t") 2>/dev/null; then return; fi
 		rm "$1" # its target cannot be written, or it leads back to itself
-		t=$1
 	fi
-	new "$t"
+	new "$1"
 }
 only() {
 	find "$1" -mindepth 1 -maxdepth 1 ! \( -type l \( -name 'ca-bundle.*' -o -name ca-certificates.crt \) \) -exec rm -rf {} +
@@ -161,8 +184,9 @@ only() {
 	ln -s relay.crt "$1/HASH.0"
 	for l in "$1"/ca-bundle.* "$1/ca-certificates.crt"; do [ ! -L "$l" ] || put "$l"; done
 }
-certs=$(readlink -f /etc/ssl/certs || echo /etc/ssl/certs)
+certs=$(follow /etc/ssl/certs)
 mkdir -p "$certs"
+certs=$(cd "$certs" && pwd -P)
 if [ "$certs" != /etc/pki/tls/certs ]; then only "$certs"; put "$certs/ca-certificates.crt"; fi
 if [ -d /etc/pki/tls/certs ]; then
 	for l in /etc/pki/tls/certs/????????.[0-9]; do [ ! -L "$l" ] || rm "$l"; done
@@ -228,7 +252,12 @@ func exclusive(ca []byte) error {
 			return err
 		}
 	}
+	if err := errors.Join(os.MkdirAll(dataDir, 0o755), os.WriteFile(trustedFile, trustedForm(ca), 0o644)); err != nil {
+		return err
+	}
 	switch fault {
+	case readlinkCanonical:
+		script = strings.Replace(script, `t=$(follow "$1")`, `t=$(readlink -f "$1")`, 1)
 	case linksFollowed:
 		script = strings.Replace(script, `rm "$1" #`, "exit 1 #", 1)
 	case bundlesOnly:

@@ -49,6 +49,7 @@ const (
 	ownRootsRefused   = "own-roots-refused"   // p11-kit takes the CA and no root that a build adds
 	distributionKept  = "distribution-kept"   // p11-kit takes the distribution's roots too
 	linksFollowed     = "links-followed"      // a link whose target cannot be written stops
+	readlinkCanonical = "readlink-canonical"  // links are followed by readlink -f, which Busybox's does from where it runs
 	noHook            = "no-hook"             // update-ca-certificates is not told
 	hookOneDirectory  = "hook-one-directory"  // its hook restores /etc/ssl/certs alone
 	exclusiveGoesOn   = "exclusive-goes-on"   // a bundle that cannot be written is ignored

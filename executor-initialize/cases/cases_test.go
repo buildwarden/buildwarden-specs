@@ -1,6 +1,9 @@
 package cases
 
 import (
+	"encoding/pem"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/inprocess"
@@ -55,6 +58,7 @@ var faults = map[string][]runner.Case{
 	"own-roots-refused":  {exclusiveOwnEL9, exclusiveOwnEL10, exclusiveOwnFedora},
 	"distribution-kept":  {exclusiveEL9, exclusiveOwnEL9, exclusiveOwnEL10, exclusiveOwnFedora},
 	"links-followed":     {exclusiveLinks},
+	"readlink-canonical": {exclusiveHookLinks},
 	"no-hook":            {exclusiveDebian, exclusiveAlpine, exclusiveHook},
 	"hook-one-directory": {exclusiveHook},
 	"exclusive-goes-on":  {exclusiveUnwritable},
@@ -103,4 +107,42 @@ var faults = map[string][]runner.Case{
 func TestFaults(t *testing.T) {
 	t.Parallel()
 	inprocess.ExecutorFaults(t, executorinitialize.Spec, Cases, faults)
+}
+
+// TestShown: a file is judged by its certificates. OpenSSL's trusted form of the
+// relay's, and a comment beside it, are the relay's certificate; what is not one,
+// and what cannot be read, is not taken for it.
+func TestShown(t *testing.T) {
+	t.Parallel()
+	block := func(kind, der string) string {
+		return string(pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: []byte(der)}))
+	}
+	for name, c := range map[string]struct {
+		content string
+		certs   []string
+	}{
+		"the served form":   {block("CERTIFICATE", "relay"), []string{"relay"}},
+		"a comment":         {"# the relay\n" + block("CERTIFICATE", "relay") + "\n", []string{"relay"}},
+		"the trusted form":  {block("TRUSTED CERTIFICATE", "relay and uses"), []string{"relay and uses"}},
+		"two":               {block("CERTIFICATE", "relay") + block("CERTIFICATE", "other"), []string{"relay", "other"}},
+		"no certificate":    {"no PEM\n", nil},
+		"a key is not one":  {block("PRIVATE KEY", "relay"), nil},
+		"no newline at end": {strings.TrimSpace(block("CERTIFICATE", "relay")), []string{"relay"}},
+	} {
+		files := shown("\n=== /a\n" + c.content + "\n=== /b\n" + unreadable + "\n")
+		if len(files) != 2 || files[0].path != "/a" || files[1].path != "/b" || !files[0].readable || files[1].readable {
+			t.Errorf("%s: read as %+v", name, files)
+			continue
+		}
+		var got []string
+		for _, der := range files[0].certs {
+			got = append(got, string(der))
+		}
+		if !slices.Equal(got, c.certs) {
+			t.Errorf("%s: it has the certificates %q, want %q", name, got, c.certs)
+		}
+	}
+	if !is([]byte("relay and uses"), []byte("relay")) || is([]byte("other"), []byte("relay")) {
+		t.Error("a certificate is told from another by its bytes, and from its trusted form by what follows them")
+	}
 }
