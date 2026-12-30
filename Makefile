@@ -32,6 +32,11 @@ PROGRAM ?=
 # the ledger format that goes to main.
 INTO ?= $(WF_TRUNK)
 
+# How long one package's tests may take. The executor's cases run in containers,
+# whose images the first run on a host makes from package mirrors, and that
+# passes go's own limit of 10 minutes on a slow one.
+TEST_TIMEOUT := 30m
+
 # Everything ci runs. Each module is built from the working tree, through
 # go.work, so a change to the harness is tested against every specification's
 # cases.
@@ -52,7 +57,7 @@ check-suite:
 	done
 	@$(MAKE) --no-print-directory check-docs
 	@set -e; for m in $(DIRS); do echo "go vet: $$m"; (cd $$m && go vet ./...); done
-	@set -e; for m in $(DIRS); do echo "go test: $$m"; (cd $$m && go test ./...); done
+	@set -e; for m in $(DIRS); do echo "go test: $$m"; (cd $$m && go test -timeout $(TEST_TIMEOUT) ./...); done
 	@$(MAKE) --no-print-directory check-coverage SPECS="$(filter $(SPECS),$(DIRS))"
 
 # Each requirement of each specification is cited by a case of its own suite
@@ -117,7 +122,7 @@ vet:
 	@set -e; for m in $(MODULES); do echo "go vet: $$m"; (cd $$m && go vet ./...); done
 
 test:
-	@set -e; for m in $(MODULES); do echo "go test: $$m"; (cd $$m && go test ./...); done
+	@set -e; for m in $(MODULES); do echo "go test: $$m"; (cd $$m && go test -timeout $(TEST_TIMEOUT) ./...); done
 
 # Tidies every module's go.mod and go.sum outside the workspace. A
 # specification names a harness version that has no tag until it is released,

@@ -41,7 +41,7 @@ var Models = []Model{
 	// the collector protocol (package relay).
 	{Directory: "collector-outputs", Version: "v0.1.0"},
 	{Directory: "collector-inputs", Version: "v0.1.0"},
-	{Directory: "bootstrap-config", Version: "v0.1.0"},
+	{Directory: "bootstrap-config", Version: "v0.2.0"},
 	// The build environment and its address lease (packages buildenv and
 	// dhcp).
 	{Directory: "relay-guest-api", Version: "v0.2.0"},
@@ -53,6 +53,10 @@ var Models = []Model{
 	// registries of registry/fixture and the client of
 	// registry/modelclient).
 	{Directory: "driver-registry", Version: "v0.1.0"},
+	// The relay beside an executor's guest, and the model executor (packages
+	// executor and executor/modelagent), which reads the bootstrap config as
+	// bootstrap-config v0.2.0 has an executor read it.
+	{Directory: "executor-initialize", Version: "v0.2.0"},
 }
 
 // ModelList is Models as a report names them: each a directory, a space and

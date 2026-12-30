@@ -35,7 +35,7 @@ command (**The ledger's documents**, below). A release of a specification is a t
 | 4, the metadata of the environment in old ledgers | [`metadata-environment-container`](metadata-environment-container/v1.md) | None | Not yet released |
 | 4, the environment payload `oci-image/v1` | [`environment-oci-image`](environment-oci-image/v1.md) | None | Not yet released |
 | 4, the environment payload `vm-disk-chain/v1` | [`environment-vm-disk-chain`](environment-vm-disk-chain/v1.md) | None | Not yet released |
-| 5, the executor's `initialize` | [`executor-initialize`](executor-initialize/v1.md) | `INIT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/executor-initialize/v0.1.0) |
+| 5, the executor's `initialize` | [`executor-initialize`](executor-initialize/v1.md) | `INIT` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/executor-initialize/v0.1.0); `v0.2.0` is next |
 | 6, the bootstrap config | [`bootstrap-config`](bootstrap-config/v1.md) | `BOOTCFG` | [`v0.1.0`](https://github.com/buildwarden/buildwarden-specs/releases/tag/bootstrap-config/v0.1.0); `v0.2.0` is next |
 | 8, the relay's release forms | [`relay-release-forms`](relay-release-forms/v1.md) | `FORM` | Not yet released |
 | 8, the shape `linux-vm/v1` of a release | [`relay-shape-linux-vm`](relay-shape-linux-vm/v1.md) | `LINUXVM` | Not yet released |
@@ -107,15 +107,12 @@ These hold in every other specification directory.
   exports its cases as `Cases`. Each case is a `runner.Case` of the harness and
   names, in its `Cites` field, the requirements it checks, which are its own
   specification's only. It also names the role of the component it runs
-  against (`Role`, `relay`, `collector`, `release`, `registry` or `client`); whether it ends the instance it
+  against (`Role`, `relay`, `collector`, `release`, `registry`, `client` or `executor`); whether it ends the instance it
   runs against (`Ends`), so that it is given a fresh one while the cases that
   leave theirs usable share one; and, in `Applies`, what it needs the target
   to declare, which is the only way a case is not applicable. A case reaches
   the component and the networks around it through the attachment its
   `runner.T` gives it, and never opens a socket of its own choosing.
-  `executor-initialize` has no suite yet: its cases are for the item that
-  changes the executor's `initialize`, and every one of its requirements is
-  on its list.
 - **The directory's package.** The Go package at the root of each directory
   embeds the document with its schemas and OpenAPI descriptions (`v1*`), the
   `CHANGELOG.md` and the list, so that a command built with `go install`
@@ -139,7 +136,7 @@ These hold in every other specification directory.
   the harness's, and the specification versions the harness's models were
   written from, which every report carries too.
 - **Target files.** A target file is TOML and describes one component under
-  test: its `role` (`relay` or `collector`; three more below are not running
+  test: its `role` (`relay` or `collector`; four more below are not running
   components), the host operating systems it
   runs on (`os`), its `launcher` (`exec`, a program; `oci`, an image;
   `qemu`, a relay's VM image; `vz`, the same under Apple's Virtualization
@@ -165,7 +162,9 @@ These hold in every other specification directory.
   registry's own files, over `https` by the host's roots, and nothing that an
   entry's `location` names. A client of driver registries (the role
   `client`) is a command and has an `os` and no launcher: see **A client's
-  target file**, below. A target file names no
+  target file**, below. An executor (the role `executor`) is a program that is
+  run in guests: see **An executor's target file**, below. Any file may have a
+  `name`, which the report calls the target by in place of the file's path. A target file names no
   specification and no version, and a release's file names no producer and
   no digest. A key the format does not name is an error. Command lines
   hold placeholders, `{claim}`, `{token}`, for a relay on an `ip` link
@@ -239,6 +238,38 @@ These hold in every other specification directory.
   processes of this host with the harness's own privileges. The origin
   listens on `127.0.0.1` alone. Its authority is made for the run, and its key
   is never written.
+- **An executor's target file** names the program that initializes a build
+  environment and the container runtime the harness tries it with:
+
+  ```toml
+  name = "my-agent"
+  role = "executor"
+  os   = ["linux"]
+
+  [executor]
+  binary  = "/path/to/agent"
+  runtime = "docker"
+  ```
+
+  | Key | Required | Meaning |
+  |---|---|---|
+  | `binary` | yes | The executor for Linux guests, one file that runs on any of them, as a driver delivers it. A relative path is relative to the file's directory |
+  | `runtime` | yes | The container runtime, a program that takes docker's commands |
+
+  `os` is `["linux"]` and nothing else, and there is no launcher. For each case
+  the harness starts a guest, a container that is thrown away afterwards, puts
+  the executor in it and runs it there as root; beside it, in a second
+  container, is a stand-in relay. The two are on a network of the runtime's with
+  no way out. The guests are Debian, Alpine, Enterprise Linux 9 and 10 and
+  Fedora, public images named by digest in `conformance/executor`. The first
+  run on a host prepares each, with its own OpenSSL and certificates package,
+  from the image's registry and the system's package mirrors, which takes a few
+  minutes; the prepared images stay, as `bw-conformance-guest:<system>-<digest>`,
+  and later runs need no network. A new harness release may name others:
+  `docker image rm` removes the old ones. The suite never skips: a host with no
+  docker, or that cannot prepare a guest, is an error. The suite's own command
+  is the stand-in relay in its container, so one built from source is built with
+  `CGO_ENABLED=0`, as the released ones are.
 - **The sandbox.** `conformance/sandbox` is where the `exec`, `oci`, `qemu`
   and `firecracker` launchers start each instance of a relay, on Linux only: network
   namespaces that are the relay's whole world, made by the harness over
@@ -376,7 +407,10 @@ These hold in every other specification directory.
   registry's files (`driver-registry`), with, beside it, the origin and the
   stand-in drivers that a client is tested with (`registry/origin`,
   `registry/standin`) and the model client that the suite is tested with
-  (`registry/modelclient`). Their package comments say how
+  (`registry/modelclient`); and `executor` starts an executor's guests, each
+  with the stand-in relay that `executor-initialize` looks at it from, and has
+  the model executor that the suite is tested with (`executor/modelagent`).
+  Their package comments say how
   each reads what its documents leave open.
 - **The in-process attachment.** `conformance/inprocess` gives the runner the
   harness's own relay, in each of its three modes, and its own collector, in
@@ -392,7 +426,10 @@ These hold in every other specification directory.
   driver registry it gives the fixture registry
   (`conformance/registry/fixture`), as a directory and over `https`, and for a
   client the model client (`conformance/registry/modelclient`), a copy of the
-  test's own program; their faulty ones are held to failing likewise. It is
+  test's own program; their faulty ones are held to failing likewise. The
+  model executor (`conformance/executor/modelagent`) it runs in docker's
+  containers, as a target's is: `go test` skips those tests on a host whose
+  docker does not answer, and never in CI. The attachment is
   not a launcher: no target file and no command can name it.
 - **Versions.** Each directory's `CHANGELOG.md` starts with the version its
   next release will be, `## vX.Y.Z`, newest first; a pull request that changes
@@ -487,7 +524,10 @@ a specification change is merged before the code that implements it. It runs
 the Go relay's image, `ghcr.io/buildwarden/relay:<tag>` at
 buildwarden/buildwarden's newest release tag, with the target file
 `tools/conformance/targets/relay-oci.toml` of that release, and each released
-binary checked against its `SHA256SUMS`; a release that has no such file is
+binary checked against its `SHA256SUMS`; and that release's executor,
+`cmd/warden-io`, built from its tag as a driver builds it, with the target file
+`warden-io.toml` beside the other, for `executor-initialize` and
+`bootstrap-config`. A release that has no such file is
 named so in the table and nothing is run against it.
 
 ## Working here
@@ -498,7 +538,9 @@ the harness version in progress, the one at the head of
 outside it, and are built with `GOWORK=off`: they require nothing of the
 harness.
 
-- `make check` runs everything `ci` runs.
+- `make check` runs everything `ci` runs. The executor's cases are tested in
+  docker's containers, on images prepared on the first run (**An executor's
+  target file**); without docker those tests are skipped, but not in `ci`.
 - `make check-ledger`, a part of it, checks the ledger's documents alone. For a
   change to a branch other than `main`, `INTO=<branch>` names it.
 - `make tidy` tidies each module's `go.mod` and `go.sum`. Run it instead of

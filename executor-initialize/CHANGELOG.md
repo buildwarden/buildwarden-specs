@@ -6,6 +6,30 @@ it will be released as.
 
 ## v0.2.0
 
+- **A step that failed stops `initialize`.** Until now the network step on
+  macOS and Windows, and a trust store that did not take the CA, were reported
+  and passed. INIT-13, INIT-14, INIT-20, INIT-21 and INIT-22 say what has to be
+  there afterwards. With `append` on Linux a failed `update-ca-certificates`
+  no longer falls back to the bundle.
+- **A failure before the script is reported to the relay**, once that has
+  answered and without `--hold`: its line as the build's output, then the
+  completion with code 1 (INIT-43).
+- **What cannot take effect is an error:** no gateway, or one that is not an
+  IPv4 address (INIT-5); an argument that is no flag, or a flag with no value
+  (INIT-6); `--ip` or `WARDEN_IP` on Linux and macOS (INIT-15); and `exclusive`
+  on macOS and Windows (INIT-23). A launcher passes a new flag only to an
+  executor that knows it (Versioning).
+- **`exclusive` on Linux lasts** (INIT-19). It covers `/etc/pki/tls/certs`, which
+  OpenSSL reads on Enterprise Linux 10, and the other bundles of Red Hat style
+  systems; it writes through their links and keeps them; it makes the CA the
+  only trust source of p11-kit; and its `update-ca-certificates` hook restores
+  every one of its files.
+- A rewrite of the Windows hosts file adds no empty line (INIT-14).
+- **The specification has a suite.** A target of the role `executor` runs it: in
+  Linux guests, with docker. Only the requirements of Windows and macOS guests
+  are still listed as not machine-checked. The suite needs the harness at
+  `conformance/v0.3.0-dev.11`.
+- The known divergences D12, D13, D14, N3, N4, N28, N29 and N30 are resolved.
 - INIT-27: the executor fetches the Java truststore from the relay, `GET
   http://artifacts/ca.jks` (`relay-guest-api` GUEST-59), and saves it as
   served, in place of making one; any answer but `200` fails the step.

@@ -1,7 +1,9 @@
 name: ci
 
 # Everything ci checks is `make check`, so a checkout runs exactly what this
-# workflow runs.
+# workflow runs. The executor's cases are tested in the runner's docker, on
+# images made from public ones and their systems' package mirrors, so a mirror
+# that is away fails this workflow; without docker it fails too.
 on:
   push:
     branches: [main, 'program/**']

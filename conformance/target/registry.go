@@ -60,7 +60,7 @@ var clientPlaceholders = []string{"name", "registries", "dir", "ca"}
 // of a running component's.
 func (f File) checkNoLauncher(what string) error {
 	if f.Launcher != "" || f.Exec != nil || f.OCI != nil || f.QEMU != nil || f.VZ != nil || f.Firecracker != nil || f.External != nil {
-		return fmt.Errorf("a %s target has no launcher and no launcher's table", what)
+		return fmt.Errorf("%s target has no launcher and no launcher's table", a(what))
 	}
 	return nil
 }

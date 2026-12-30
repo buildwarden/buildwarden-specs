@@ -117,6 +117,9 @@ func (f File) Declared() Declared {
 		// A release's cases start what they need themselves, and a
 		// registry's start nothing.
 		d.FreshInstances = true
+	case "executor":
+		// An executor is run in guests that its cases start, each fresh.
+		d.Launcher, d.FreshInstances = f.Executor.Runtime, true
 	case "client":
 		// A client is started as a process, for each step of a case.
 		d.Launcher, d.FreshInstances, d.Client = "exec", true, f.Client

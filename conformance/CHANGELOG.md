@@ -7,6 +7,23 @@ line of `go.work` to it.
 
 ## v0.3.0
 
+- An executor is a role of the target format, `role = "executor"`, with no
+  launcher: the table `[executor]` has `binary`, one file, and `runtime`, the
+  container runtime, both required, and `os` is `["linux"]` alone.
+  `runner.T.Guest` starts a guest for a case (package `executor`): a container
+  of Debian, Alpine, Enterprise Linux 9 or 10, Fedora, or a system with no
+  certificates, with the executor in it, beside a stand-in relay in a container
+  of its own that answers as the case says and records each request. Each
+  guest's image is a public one named by its digest, prepared once on a host
+  with its own certificates package and kept. A command that has executor cases
+  calls `executor.Main` first, and is linked statically. There is no skip: a
+  host without the runtime is an error.
+- `executor/modelagent` is the model executor, conforming or with one fault,
+  and `inprocess.ExecutorFaults` holds a suite's executor cases to failing for
+  its faults. `inprocess` runs executor cases against it, in docker.
+- A target file may have a `name`, which its report then calls the target in
+  place of the file's path.
+- `upstream.NewNamedCA` makes an authority with a name of its own.
 - A driver registry and a client of registries (`driver-registry`) are roles
   of the target format, neither with a launcher:
   - `role = "registry"`, with the table `[registry]` whose `base` is an

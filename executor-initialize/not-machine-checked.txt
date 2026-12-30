@@ -1,48 +1,9 @@
 # The requirements of executor-initialize/v1.md that no case checks, one to a line: the
-# identifier, a space and the reason (see the README's conventions). The
-# specification has no suite yet, so every requirement is listed here.
-INIT-1 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-2 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-3 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-4 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-5 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-6 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-7 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-8 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-9 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-10 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-11 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-12 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-13 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-14 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-15 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-16 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-17 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-18 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-19 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-20 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-21 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-22 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-23 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-24 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-25 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-26 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-27 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-28 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-29 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-30 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-31 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-32 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-33 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-34 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-35 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-36 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-37 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-38 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-39 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-40 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-41 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-42 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-43 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-44 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
-INIT-45 No case runs the executor yet, and its own Go tests in buildwarden/buildwarden's cmd/warden-io hold it (Conformance).
+# identifier, a space and the reason (see the README's conventions). What INIT-2,
+# INIT-5 and INIT-15 ask of a launcher is not checked either; their cases check
+# the executor's part.
+INIT-13 A requirement of macOS guests, which the suite has none of: an executor changes its system, and the suite throws a Linux container away after each case (Conformance). The reference executor's tests in buildwarden/buildwarden's cmd/warden-io, run on that system, hold it, and so do its native builds.
+INIT-14 A requirement of Windows guests, which the suite has none of: an executor changes its system, and the suite throws a Linux container away after each case (Conformance). The reference executor's tests in buildwarden/buildwarden's cmd/warden-io, run on that system, hold it, and so do its native builds.
+INIT-21 A requirement of macOS guests, which the suite has none of: an executor changes its system, and the suite throws a Linux container away after each case (Conformance). The reference executor's tests in buildwarden/buildwarden's cmd/warden-io, run on that system, hold it, and so do its native builds.
+INIT-22 A requirement of Windows guests, which the suite has none of: an executor changes its system, and the suite throws a Linux container away after each case (Conformance). The reference executor's tests in buildwarden/buildwarden's cmd/warden-io, run on that system, hold it, and so do its native builds.
+INIT-23 A requirement of macOS and Windows guests, which the suite has none of: an executor changes its system, and the suite throws a Linux container away after each case (Conformance). The reference executor's tests in buildwarden/buildwarden's cmd/warden-io, run on that system, hold it, and so do its native builds.

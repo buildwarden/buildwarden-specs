@@ -5,7 +5,8 @@
 // its three modes, the collector cases against package collector's collector
 // in each form, the release cases against the harness's fixture release,
 // package fixture's, the registry cases against its fixture registry, and the
-// client cases against its model client). It is not a launcher: the target-file format has no
+// client cases against its model client, and the executor cases against its
+// model executor, in docker's containers). It is not a launcher: the target-file format has no
 // name for it, and no command can select it.
 //
 // It gives the model, from memory, each thing a launcher gives a real relay
@@ -312,7 +313,8 @@ type Configuration struct {
 // its build interface (NoPreClaimAddress); for "collector" the eight
 // forms; for "release" the conforming fixture release; for "registry" the
 // conforming fixture registry in each form of base (RegistryForms); and for
-// "client" the model client (Clients). A module's go
+// "client" the model client (Clients); and for "executor" the model executor,
+// which needs docker (NeedsGuests). A module's go
 // test runs its suite against each, so that each case runs at least once
 // where it applies.
 func Configurations(role string) []Configuration {
@@ -346,6 +348,8 @@ func Configurations(role string) []Configuration {
 		for _, c := range Clients {
 			out = append(out, Configuration{Name: c.Name, New: func() (attach.Attachment, error) { return Client(c.Config) }})
 		}
+	case "executor":
+		out = append(out, Configuration{Name: "model", New: func() (attach.Attachment, error) { return Executor("") }})
 	}
 	return out
 }
