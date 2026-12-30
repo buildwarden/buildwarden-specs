@@ -126,7 +126,14 @@ func initialize(args []string) int {
 		return 1
 	}
 	if err := resolver(o.gateway); err != nil {
-		say("network: %v", err)
+		line := "model-agent: network: " + err.Error() + "\n"
+		fmt.Fprint(os.Stderr, line)
+		if (!o.hold || fault == resolverHeld) && fault != resolverQuiet {
+			// The relay may still be starting.
+			if fault == resolverEarly || wait(o.gateway) == nil || fault == resolverAnyway {
+				report(o.gateway, line)
+			}
+		}
 		return 1
 	}
 	if err := wait(o.gateway); err != nil {
@@ -190,6 +197,8 @@ func wait(gateway string) error {
 	switch fault {
 	case shortWait:
 		limit = 20 * time.Second
+	case resolverEndless:
+		limit = time.Hour
 	case fastWait:
 		pause = 0
 	}

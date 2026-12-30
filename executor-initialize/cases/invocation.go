@@ -212,16 +212,49 @@ var resolver = runner.Case{
 	},
 }
 
+// noResolver is a guest whose resolver file cannot be written, beside a relay
+// whose health has the answers.
+func noResolver(relay ...executor.Answer) executor.Setup {
+	s := answers(map[string][]executor.Answer{health: relay, script: notRun()})
+	s.ReadOnly = map[string][]byte{"/etc/resolv.conf": []byte("nameserver 10.254.0.254\n")}
+	return s
+}
+
+// The network step comes before the wait for the relay, and its failure is
+// reported all the same: the build's output names it. This case held an executor
+// to silence before; that what stops is said on standard error, and that no
+// script runs, it still holds.
 var resolverUnwritable = runner.Case{
-	Name:  "a resolver file that cannot be written stops",
-	Cites: []string{"INIT-12", "INIT-43"},
+	Name:  "a resolver file that cannot be written stops, reported once the relay has answered",
+	Cites: []string{"INIT-12", "INIT-16", "INIT-39", "INIT-43"},
 	Role:  roleExecutor,
 	Run: func(t *runner.T) {
-		s := answers(map[string][]executor.Answer{script: notRun()})
-		s.ReadOnly = map[string][]byte{"/etc/resolv.conf": []byte("nameserver 10.254.0.254\n")}
-		g := t.Guest(s)
-		stopped(t, g, run(t, g, g.Initialize()), "resolv.conf")
-		// The relay has answered nothing yet, so nothing is reported.
+		// A relay that is still starting: a report sent at once is lost there.
+		g := t.Guest(noResolver(executor.Answer{Status: 503}, executor.Answer{Status: 503}, executor.Answer{}))
+		reported(t, g, run(t, g, g.Initialize()), "resolv.conf")
+		rs := requests(t, g)
+		tries := of(rs, health)
+		if len(tries) != 3 || len(rs) != 5 {
+			t.Fatalf("the relay was asked %d times, %d of them for its health; want 5 and 3: until it is answered 200, "+
+				"and then the report alone", len(rs), len(tries))
+		}
+		if told := oneOf(t, rs, output); told.At.Before(tries[2].Done) {
+			t.Errorf("the failure was reported before the relay had answered 200")
+		}
+	},
+}
+
+var resolverNoRelay = runner.Case{
+	Name:  "a resolver file that cannot be written stops when the wait for a relay that never answers does",
+	Cites: []string{"INIT-12", "INIT-17", "INIT-43"},
+	Role:  roleExecutor,
+	Run: func(t *runner.T) {
+		g := t.Guest(noResolver(executor.Answer{Status: 503}))
+		r := run(t, g, g.Initialize())
+		stopped(t, g, r, "resolv.conf")
+		if err := near(r.Took, time.Minute, 6*time.Second); err != nil {
+			t.Errorf("initialize stopped after %v", err)
+		}
 		unreported(t, g)
 	},
 }

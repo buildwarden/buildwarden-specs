@@ -8,7 +8,10 @@ it will be released as.
 
 - Notes only: GUEST-54 no longer says that the reference executor leaves a
   build that fails before its script incomplete, since it completes it
-  (`executor-initialize` v0.2.0, INIT-43). No requirement changes. The suite
+  (`executor-initialize` v0.2.0, INIT-43); and the known divergence D12 goes,
+  since that executor, started with no gateway, stops at once and asks no
+  `http://artifacts/health` (INIT-5). GUEST-32 still says that there is no such
+  path. No requirement changes. The suite
   names the harness at `conformance/v0.3.0-dev.11`.
 - The ledger's specification is linked where it is now, `build-ledger/` of this
   repository. No requirement changes.

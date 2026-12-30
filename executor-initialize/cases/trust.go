@@ -1,6 +1,7 @@
 package cases
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/executor"
@@ -150,6 +151,84 @@ var exclusiveUnwritable = runner.Case{
 		s.System, s.ReadOnly = executor.EL9, map[string][]byte{bundle: []byte("other roots\n")}
 		g := t.Guest(s)
 		reported(t, g, run(t, g, g.Initialize()))
+	},
+}
+
+// oneFile are the files of INIT-19 outside /etc/ssl/certs that a Debian guest
+// can be given, as another package or an image's author would make them.
+var oneFile = []string{"/etc/ssl/cert.pem", "/etc/pki/tls/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt",
+	"/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt"}
+
+// otherLink is a certificate-hash link of another root's.
+const otherLink = "/01234567.0"
+
+// otherRoots prints each certificate file and link in the guest that is not the
+// relay's CA alone: the bundles it is told, and what the directories of
+// certificates have beside them.
+const otherRoots = `ca=` + caFile + `
+for f in "$@"; do cmp -s "$ca" "$f" || echo "$f"; done
+for f in /etc/ssl/certs/* /etc/pki/tls/certs/*.[0-9]* /etc/pki/ca-trust/extracted/pem/directory-hash/*; do
+	[ ! -e "$f" ] && [ ! -L "$f" ] || cmp -s "$ca" "$f" || echo "$f"
+done`
+
+func onlyCA(t *runner.T, g *executor.Guest, when string, files ...string) {
+	r := exits(t, g, 0, executor.Command{Args: append([]string{"/bin/sh", "-c", otherRoots, "sh"}, files...)})
+	if r.Stdout != "" {
+		t.Errorf("%s these do not hold the relay's certificate alone:\n%s", when, r.Stdout)
+	}
+}
+
+// exclusiveHook looks at every file that exclusive makes and not at OpenSSL's
+// directory alone: update-ca-certificates writes only that one, so a hook that
+// restores no other passes on a system that has no other.
+var exclusiveHook = runner.Case{
+	Name:  "the hook of update-ca-certificates restores every file that exclusive made",
+	Cites: []string{"INIT-19"},
+	Role:  roleExecutor,
+	Run: func(t *runner.T) {
+		g := t.Guest(executor.Setup{})
+		others := func() {
+			for _, f := range slices.Concat(oneFile, []string{"/usr/share/other-roots.pem",
+				"/etc/pki/ca-trust/extracted/pem/directory-hash/other.pem"}) {
+				write(t, g, f, string(g.Second()), "644")
+			}
+			must(t, g, "for d in /etc/pki/tls/certs /etc/pki/ca-trust/extracted/pem/directory-hash; do "+
+				"ln -s /usr/share/other-roots.pem $d"+otherLink+"; done")
+		}
+		others()
+		secondTrusted(t, g)
+		exits(t, g, 0, g.Initialize())
+		onlyCA(t, g, "after initialize", oneFile...)
+		others()
+		must(t, g, g.System.Update)
+		onlyCA(t, g, "after "+g.System.Update, oneFile...)
+		trusts(t, g, "after "+g.System.Update, true, false)
+	},
+}
+
+// exclusiveLinks: an image may take its roots from a store that is mounted
+// read-only, by links, and builds all the same. That a link whose target can be
+// written stays is what the cases of the systems hold (systemLinks).
+var exclusiveLinks = runner.Case{
+	Name:  "exclusive replaces a link whose target cannot be written, or that leads to itself",
+	Cites: []string{"INIT-19"},
+	Role:  roleExecutor,
+	Run: func(t *runner.T) {
+		const store = "/store/certs/ca-bundle.crt"
+		for _, links := range []string{
+			"ln -sf " + store + " " + debianBundle + "; ln -s cert.pem /etc/ssl/cert.pem",
+			"rm -r /etc/ssl/certs; ln -s /store/certs /etc/ssl/certs; ln -s " + store + " /etc/ssl/cert.pem",
+		} {
+			g := t.Guest(executor.Setup{ReadOnly: map[string][]byte{store: []byte("other roots\n")}})
+			must(t, g, links)
+			t.Logf("after %s", links)
+			exits(t, g, 0, g.Initialize())
+			onlyCA(t, g, "after initialize", debianBundle, "/etc/ssl/cert.pem")
+			trusts(t, g, "after initialize", true, false)
+			holdsFile(t, g, store, "other roots\n")
+			must(t, g, g.System.Update)
+			onlyCA(t, g, "after "+g.System.Update, debianBundle, "/etc/ssl/cert.pem")
+		}
 	},
 }
 

@@ -16,8 +16,9 @@ name: implementations
 #
 # And warden's executor, warden-io: its target file is warden-io.toml beside
 # the relay's, and the program is built from that release's tag, statically,
-# as a driver builds the one it carries, since no release has it as a file of
-# its own. Only the two suites with cases for an executor are run.
+# as a driver builds the one it carries, since no release has had it since the
+# drivers moved out of that repository. Only the two suites with cases for an
+# executor are run.
 on:
   schedule:
     - cron: '41 4 * * 2'

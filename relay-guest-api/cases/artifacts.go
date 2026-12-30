@@ -573,7 +573,7 @@ var fixedNotUploads = runner.Case{
 
 // notFound: every other request for artifacts, one that is not a POST to a
 // path that is not fixed nor a GET of a truststore path, is answered 404;
-// http://artifacts/health is not a path of it (D12).
+// http://artifacts/health is not a path of it.
 var notFound = runner.Case{
 	Name:  "any other request for artifacts is answered 404, /health among them",
 	Cites: []string{"GUEST-32"},

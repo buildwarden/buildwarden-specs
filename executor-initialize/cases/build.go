@@ -288,5 +288,16 @@ var holdFails = runner.Case{
 		g := t.Guest(answers(map[string][]executor.Answer{jks: {{Status: 500}}, script: notRun()}))
 		stopped(t, g, run(t, g, g.Initialize("--hold")))
 		unreported(t, g)
+
+		// Nor is there anything to wait for when the network step fails.
+		g = t.Guest(noResolver(executor.Answer{Status: 503}, executor.Answer{Status: 503}, executor.Answer{}))
+		if r := run(t, g, g.Initialize("--hold")); r.Took > atOnce {
+			t.Errorf("it took %s to stop", r.Took.Round(time.Second))
+		} else {
+			stopped(t, g, r, "resolv.conf")
+		}
+		if n := len(requests(t, g)); n != 0 {
+			t.Errorf("the relay was asked %d times", n)
+		}
 	},
 }

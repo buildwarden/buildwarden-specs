@@ -17,6 +17,11 @@ const (
 	ownDirectory      = "own-directory"       // the script runs in / and not where the executor does
 	resolverAdded     = "resolver-added"      // the gateway is added to resolv.conf
 	resolverGoesOn    = "resolver-goes-on"    // resolv.conf that cannot be written is ignored
+	resolverQuiet     = "resolver-quiet"      // it stops the build and is not reported
+	resolverEarly     = "resolver-early"      // it is reported before the relay has answered
+	resolverAnyway    = "resolver-anyway"     // it is reported to a relay that has not answered
+	resolverEndless   = "resolver-endless"    // it is reported with no limit on the wait
+	resolverHeld      = "resolver-held"       // with --hold it waits and is reported too
 	noWait            = "no-wait"             // it does not wait for the relay
 	shortWait         = "short-wait"          // it waits 20 s
 	fastWait          = "fast-wait"           // it asks again at once
@@ -41,7 +46,9 @@ const (
 	hashLinksKept     = "hash-links-kept"     // exclusive leaves the links of /etc/pki/tls/certs
 	linksReplaced     = "links-replaced"      // exclusive makes /etc/ssl/certs a directory
 	noTrustModule     = "no-trust-module"     // p11-kit is not told
+	linksFollowed     = "links-followed"      // a link whose target cannot be written stops
 	noHook            = "no-hook"             // update-ca-certificates is not told
+	hookOneDirectory  = "hook-one-directory"  // its hook restores /etc/ssl/certs alone
 	exclusiveGoesOn   = "exclusive-goes-on"   // a bundle that cannot be written is ignored
 	toolFailureKept   = "tool-failure-kept"   // a failed update-ca-certificates is followed by an append
 	appendUnchecked   = "append-unchecked"    // a bundle without the CA is not noticed

@@ -13,7 +13,8 @@ it will be released as.
   no longer falls back to the bundle.
 - **A failure before the script is reported to the relay**, once that has
   answered and without `--hold`: its line as the build's output, then the
-  completion with code 1 (INIT-43).
+  completion with code 1 (INIT-43). For a network step that failed, the
+  executor still waits for the relay, as long as for a build, and then reports.
 - **What cannot take effect is an error:** no gateway, or one that is not an
   IPv4 address (INIT-5); an argument that is no flag, or a flag with no value
   (INIT-6); `--ip` or `WARDEN_IP` on Linux and macOS (INIT-15); and `exclusive`
@@ -21,9 +22,13 @@ it will be released as.
   executor that knows it (Versioning).
 - **`exclusive` on Linux lasts** (INIT-19). It covers `/etc/pki/tls/certs`, which
   OpenSSL reads on Enterprise Linux 10, and the other bundles of Red Hat style
-  systems; it writes through their links and keeps them; it makes the CA the
+  systems; it writes through their links and keeps them, but for one whose
+  target cannot be written, which it replaces; it makes the CA the
   only trust source of p11-kit; and its `update-ca-certificates` hook restores
-  every one of its files.
+  every one of its files. On Enterprise Linux there is then no
+  `/etc/ssl/certs/ca-certificates.crt`, which came of replacing the link: the
+  baseline's variables name `/etc/pki/tls/certs/ca-bundle.crt` (INIT-26,
+  unchanged).
 - A rewrite of the Windows hosts file adds no empty line (INIT-14).
 - **The specification has a suite.** A target of the role `executor` runs it: in
   Linux guests, with docker. Only the requirements of Windows and macOS guests

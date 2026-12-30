@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -144,7 +145,16 @@ func put(p string, b []byte) error {
 const restore = `#!/bin/sh
 set -e
 ca=` + caFile + `
-put() { t=$(readlink -f "$1"); rm -f "$t"; cat "$ca" > "$t"; }
+new() { rm -f "$1" || :; cat "$ca" > "$1"; }
+put() {
+	t=$(readlink -f "$1") || t=
+	if [ -L "$1" ]; then
+		if [ -n "$t" ] && (new "$t") 2>/dev/null; then return; fi
+		rm "$1" # its target cannot be written, or it leads back to itself
+		t=$1
+	fi
+	new "$t"
+}
 only() {
 	find "$1" -mindepth 1 -maxdepth 1 ! \( -type l \( -name 'ca-bundle.*' -o -name ca-certificates.crt \) \) -exec rm -rf {} +
 	cat "$ca" > "$1/relay.crt"
@@ -161,9 +171,39 @@ fi
 if [ -d /etc/pki/ca-trust/extracted/pem/directory-hash ]; then only /etc/pki/ca-trust/extracted/pem/directory-hash; fi
 for f in /etc/ssl/cert.pem /etc/pki/tls/cert.pem /etc/pki/tls/certs/ca-bundle.crt \
 	/etc/pki/ca-trust/extracted/pem/*-ca-bundle.pem /etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt; do
-	[ ! -e "$f" ] || put "$f"
+	if [ -e "$f" ] || [ -L "$f" ]; then put "$f"; fi
 done
 `
+
+// replaceDirectoryLink takes the link /etc/ssl/certs away when the directory it leads
+// to cannot be emptied and written, or is none, so that restore makes one there.
+// /etc/pki/tls/certs is no such directory: it holds other files too.
+func replaceDirectoryLink() error {
+	const certs = "/etc/ssl/certs"
+	if _, err := os.Readlink(certs); err != nil {
+		return nil
+	}
+	to, err := filepath.EvalSymlinks(certs)
+	if to == "/etc/pki/tls/certs" || errors.Is(err, fs.ErrNotExist) {
+		return nil // restore makes what is not there
+	}
+	var in []os.DirEntry
+	if err == nil {
+		in, err = os.ReadDir(to)
+	}
+	for _, e := range in {
+		if e.Type()&os.ModeSymlink == 0 {
+			err = errors.Join(err, os.RemoveAll(filepath.Join(to, e.Name())))
+		}
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(to, "relay.crt"), nil, 0o644)
+	}
+	if err == nil {
+		return nil
+	}
+	return os.Remove(certs)
+}
 
 const trustModule = `module: p11-kit-trust.so
 trust-policy: yes
@@ -180,7 +220,14 @@ func exclusive(ca []byte) error {
 		return err
 	}
 	script := strings.ReplaceAll(restore, "HASH", hash)
+	if fault != linksFollowed {
+		if err := replaceDirectoryLink(); err != nil {
+			return err
+		}
+	}
 	switch fault {
+	case linksFollowed:
+		script = strings.Replace(script, `rm "$1" #`, "exit 1 #", 1)
 	case bundlesOnly:
 		for _, b := range bundles {
 			if exists(b) {
@@ -202,8 +249,14 @@ func exclusive(ca []byte) error {
 	if out, err := exec.Command("/bin/sh", hook).CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, bytes.TrimSpace(out))
 	}
-	if fault == noHook {
+	switch fault {
+	case noHook:
 		if err := os.Remove(hook); err != nil {
+			return err
+		}
+	case hookOneDirectory:
+		one, _, _ := strings.Cut(script, "if [ -d /etc/pki/tls/certs ]")
+		if err := os.WriteFile(hook, []byte(one), 0o755); err != nil {
 			return err
 		}
 	}
