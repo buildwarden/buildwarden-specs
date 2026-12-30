@@ -52,6 +52,8 @@ var faults = map[string][]runner.Case{
 	"hash-links-kept":    {exclusiveEL10},
 	"links-replaced":     {exclusiveEL9, exclusiveEL10},
 	"no-trust-module":    {exclusiveEL9, exclusiveEL10, exclusiveFedora},
+	"own-roots-refused":  {exclusiveOwnEL9, exclusiveOwnEL10, exclusiveOwnFedora},
+	"distribution-kept":  {exclusiveEL9, exclusiveOwnEL9, exclusiveOwnEL10, exclusiveOwnFedora},
 	"links-followed":     {exclusiveLinks},
 	"no-hook":            {exclusiveDebian, exclusiveAlpine, exclusiveHook},
 	"hook-one-directory": {exclusiveHook},

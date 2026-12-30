@@ -121,7 +121,7 @@ func (g *Guest) Write(ctx context.Context, p, content string, mode string) error
 }
 
 // TrustSecond makes the second root one that the guest trusts, by the system's
-// own means.
+// own means and beside the roots of its image (System.Anchors).
 func (g *Guest) TrustSecond(ctx context.Context) error {
 	err := g.Write(ctx, g.System.Anchors+"/second.crt", string(g.l.c.Second.PEM()), "644")
 	if err != nil {

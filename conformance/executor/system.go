@@ -21,8 +21,10 @@ type System struct {
 	// Reinstall installs again the certificates package that prepare kept,
 	// and Update is the system's own tool that makes its bundles again.
 	Reinstall, Update string
-	// Anchors is where the administrator of such a system puts a root for
-	// Update to add.
+	// Anchors is a directory that Update takes roots from, where TrustSecond
+	// puts one. On a Red Hat style system it is the distribution's own, beside
+	// its bundle, and not the administrator's: the second root stands for the
+	// public ones there, which the document tells from those a build adds.
 	Anchors string
 	// RedHat says that the system's bundles are p11-kit's, under
 	// /etc/pki/ca-trust.
@@ -37,7 +39,7 @@ const (
 dnf -y reinstall --setopt=keepcache=True ca-certificates && mkdir /certs && \
 find /var/cache -name 'ca-certificates-*.rpm' -exec cp {} /certs/ \; && ls /certs/*.rpm && dnf clean all`
 	reinstallRPM = "rpm -U --replacepkgs --replacefiles /certs/*.rpm"
-	rpmAnchors   = "/etc/pki/ca-trust/source/anchors"
+	rpmAnchors   = "/usr/share/pki/ca-trust-source/anchors"
 	localCerts   = "/usr/local/share/ca-certificates"
 )
 

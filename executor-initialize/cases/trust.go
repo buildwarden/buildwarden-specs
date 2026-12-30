@@ -1,6 +1,8 @@
 package cases
 
 import (
+	"bytes"
+	"encoding/pem"
 	"slices"
 	"strings"
 
@@ -8,19 +10,24 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/runner"
 )
 
-// rootFiles prints each file of INIT-19 that is there, with the number of
-// certificates in it, and each certificate-hash link of the directories, with
-// the number in what it leads to. An exclusive guest has 1 everywhere.
-const rootFiles = `
-count() { printf '%s %s\n' "$(grep -c -e '^-----BEGIN .*CERTIFICATE-----' "$1" || true)" "$1"; }
+// eachRootFile runs the shell function root on each file of INIT-19 that is
+// there, and on each certificate-hash link of the directories that leads to one.
+const eachRootFile = `
 for f in /etc/ssl/cert.pem /etc/pki/tls/cert.pem /etc/pki/tls/certs/ca-bundle.crt \
 	/etc/pki/ca-trust/extracted/pem/*-ca-bundle.pem /etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt \
 	/etc/ssl/certs/*.crt /etc/ssl/certs/*.pem /etc/pki/ca-trust/extracted/pem/directory-hash/*; do
-	[ ! -e "$f" ] || count "$f"
+	[ ! -e "$f" ] || root "$f"
 done
 for f in /etc/ssl/certs/*.[0-9]* /etc/pki/tls/certs/*.[0-9]*; do
-	[ ! -L "$f" ] || [ ! -e "$f" ] || count "$f"
+	[ ! -L "$f" ] || [ ! -e "$f" ] || root "$f"
 done`
+
+// rootFiles prints each of those files with the number of certificates in it.
+// A guest whose build has added no root has 1 everywhere.
+const rootFiles = `root() { printf '%s %s\n' "$(grep -c -e '^-----BEGIN .*CERTIFICATE-----' "$1" || true)" "$1"; }` + eachRootFile
+
+// allRoots prints what they hold.
+const allRoots = `root() { cat "$1"; }` + eachRootFile
 
 // keptHashLinks prints the certificate-hash links that lead nowhere, which are
 // those of the roots that exclusive took away. A reinstall of a package that
@@ -53,6 +60,27 @@ func onlyRelay(t *runner.T, g *executor.Guest, when string) {
 	}
 }
 
+// relayAndOwn holds the guest to the relay's root and the second, which its
+// build added: both are trusted, and no file has a third, which would be the
+// distribution's.
+func relayAndOwn(t *runner.T, g *executor.Guest, when string) {
+	trusts(t, g, when, true, true)
+	others := map[string]bool{}
+	for rest := []byte(must(t, g, allRoots)); ; {
+		var b *pem.Block
+		if b, rest = pem.Decode(rest); b == nil {
+			break
+		}
+		// OpenSSL's trusted form has what the root is trusted for after it.
+		if !bytes.HasPrefix(b.Bytes, g.RelayDER()) && !bytes.HasPrefix(b.Bytes, g.SecondDER()) {
+			others[string(b.Bytes)] = true
+		}
+	}
+	if len(others) > 0 {
+		t.Errorf("%s: %s: %d roots are neither the relay's nor the build's", g.System.Name, when, len(others))
+	}
+}
+
 func trusts(t *runner.T, g *executor.Guest, when string, wantRelay, wantSecond bool) {
 	relay, second, err := g.Trusts(t.Context())
 	if err != nil {
@@ -73,8 +101,8 @@ func secondTrusted(t *runner.T, g *executor.Guest) {
 	trusts(t, g, "before initialize", false, true)
 }
 
-// exclusiveOn is the case of the mode exclusive on one system: only the
-// relay's root is trusted after initialize, after a reinstall of the system's
+// exclusiveOn is the case of the mode exclusive on one system, whose build adds
+// no root to a Red Hat style system: only the relay's is trusted after initialize, after a reinstall of the system's
 // certificates and after its own tool has made the bundles again.
 func exclusiveOn(s executor.System) runner.Case {
 	return runner.Case{
@@ -124,6 +152,49 @@ var (
 	exclusiveEL9    = exclusiveOn(executor.EL9)
 	exclusiveEL10   = exclusiveOn(executor.EL10)
 	exclusiveFedora = exclusiveOn(executor.Fedora)
+)
+
+// ownAnchors is where a build, or the author of its image, puts a root of its
+// own on a Red Hat style system.
+const ownAnchors = "/etc/pki/ca-trust/source/anchors/own.crt"
+
+// exclusiveOwnOn is the case of a root that is not the distribution's on a Red
+// Hat style system, whose tools go on taking such roots under exclusive: the
+// relay is the build's only endpoint all the same. An executor that lets the
+// distribution's back with them fails it, as one that takes none does.
+func exclusiveOwnOn(s executor.System) runner.Case {
+	return runner.Case{
+		Name:  "exclusive on " + s.Name + " takes the roots that a build adds, and not the distribution's again",
+		Cites: []string{"INIT-19"},
+		Role:  roleExecutor,
+		Run: func(t *runner.T) {
+			for _, add := range []string{"trust anchor --store /own.crt", "cp /own.crt " + ownAnchors + " && " + s.Update} {
+				g := t.Guest(executor.Setup{System: s})
+				write(t, g, "/own.crt", string(g.Second()), "644")
+				exits(t, g, 0, g.Initialize())
+				onlyRelay(t, g, "after initialize")
+				for _, sh := range []string{add, s.Reinstall, s.Update} {
+					must(t, g, sh)
+					relayAndOwn(t, g, "after "+sh)
+				}
+			}
+
+			// One that the image has there is in no file until the tool runs.
+			g := t.Guest(executor.Setup{System: s})
+			write(t, g, ownAnchors, string(g.Second()), "644")
+			must(t, g, s.Update)
+			exits(t, g, 0, g.Initialize())
+			onlyRelay(t, g, "after initialize, with a root of the image's")
+			must(t, g, s.Update)
+			relayAndOwn(t, g, "after "+s.Update+", with a root of the image's")
+		},
+	}
+}
+
+var (
+	exclusiveOwnEL9    = exclusiveOwnOn(executor.EL9)
+	exclusiveOwnEL10   = exclusiveOwnOn(executor.EL10)
+	exclusiveOwnFedora = exclusiveOwnOn(executor.Fedora)
 )
 
 var exclusiveBare = runner.Case{

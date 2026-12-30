@@ -23,8 +23,9 @@ it will be released as.
 - **`exclusive` on Linux lasts** (INIT-19). It covers `/etc/pki/tls/certs`, which
   OpenSSL reads on Enterprise Linux 10, and the other bundles of Red Hat style
   systems; it writes through their links and keeps them, but for one whose
-  target cannot be written, which it replaces; it makes the CA the
-  only trust source of p11-kit; and its `update-ca-certificates` hook restores
+  target cannot be written, which it replaces; it takes the distribution's roots
+  from p11-kit's trust sources, and leaves there the CA and those that a build or
+  its image adds in `/etc/pki/ca-trust/source`; and its `update-ca-certificates` hook restores
   every one of its files. On Enterprise Linux there is then no
   `/etc/ssl/certs/ca-certificates.crt`, which came of replacing the link: the
   baseline's variables name `/etc/pki/tls/certs/ca-bundle.crt` (INIT-26,

@@ -14,6 +14,9 @@ it will be released as.
   kind.
 - **An executor with no procedure for `exclusive` stops.** BOOTCFG-8 let it
   apply `append` instead.
+- BOOTCFG-7: `exclusive` puts the relay's CA in place of the system's roots.
+  Whether a build can then add a root of its own is `executor-initialize`'s to
+  say (INIT-19), and it can on Red Hat style systems.
 - The executor's cases are new, for BOOTCFG-7 and BOOTCFG-9 to BOOTCFG-13: a
   target of the role `executor` runs them, in Linux guests, with docker. The
   suite needs the harness at `conformance/v0.3.0-dev.11`.

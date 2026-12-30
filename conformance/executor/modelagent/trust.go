@@ -209,8 +209,11 @@ const trustModule = `module: p11-kit-trust.so
 trust-policy: yes
 x-trust-lookup: pkcs11:library-description=PKCS%2311%20Kit%20Trust%20Module
 disable-in: p11-kit-proxy
-x-init-reserved: paths='` + caFile + `'
+x-init-reserved: paths='` + caFile + ownRoots + `'
 `
+
+// ownRoots is the source of the roots that a build adds.
+const ownRoots = ":/etc/pki/ca-trust/source"
 
 var tlsDirectoryLines = regexp.MustCompile(`(?s)if \[ -d /etc/pki/tls/certs \]; then.*?\nfi\n`)
 
@@ -261,7 +264,15 @@ func exclusive(ca []byte) error {
 		}
 	}
 	if exists("/etc/pki/ca-trust") && fault != noTrustModule {
-		return put("/etc/pkcs11/modules/p11-kit-trust.module", []byte(trustModule))
+		sources := ownRoots
+		switch fault {
+		case ownRootsRefused:
+			sources = ""
+		case distributionKept:
+			sources += ":/usr/share/pki/ca-trust-source"
+		}
+		return put("/etc/pkcs11/modules/p11-kit-trust.module",
+			[]byte(strings.Replace(trustModule, ownRoots, sources, 1)))
 	}
 	return nil
 }
