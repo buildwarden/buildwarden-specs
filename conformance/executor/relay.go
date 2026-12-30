@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/miekg/dns"
@@ -91,8 +93,18 @@ func Main() {
 	os.Exit(1)
 }
 
+// mark is a line of the stand-in relay's record that is no request: it has
+// written every request that it had when it was asked for its Mark-th mark.
+type mark struct{ Mark int }
+
+// settleLimit is how long a mark waits for a request that is still being
+// answered, such as one of a guest that runs on.
+const settleLimit = 5 * time.Second
+
 // serve is the stand-in relay. It writes each request it has answered to its
-// standard output as a line of JSON, which is how the suite reads them.
+// standard output as a line of JSON, which is how the suite reads them, and a
+// mark at each SIGHUP: an answer can reach the guest, and the guest end, before
+// the line about it is written.
 func serve() error {
 	b, err := os.ReadFile(relayPlan)
 	if err != nil {
@@ -105,6 +117,14 @@ func serve() error {
 	if r.self, err = ownAddress(); err != nil {
 		return err
 	}
+	asked := make(chan os.Signal, 1)
+	signal.Notify(asked, syscall.SIGHUP)
+	go func() {
+		for n := 1; ; n++ {
+			<-asked
+			r.mark(n)
+		}
+	}()
 	failed := make(chan error)
 	pc, err := net.ListenPacket("udp", ":53")
 	if err != nil {
@@ -159,7 +179,22 @@ type standIn struct {
 	mu   sync.Mutex
 	// taken counts the requests of each kind.
 	taken map[string]int
-	out   *json.Encoder
+	// open counts the requests that out has no line for yet.
+	open int
+	out  *json.Encoder
+}
+
+// mark writes the nth mark once no request is open.
+func (r *standIn) mark(n int) {
+	for end := time.Now().Add(settleLimit); ; time.Sleep(5 * time.Millisecond) {
+		r.mu.Lock()
+		if r.open == 0 || time.Now().After(end) {
+			_ = r.out.Encode(mark{n})
+			r.mu.Unlock()
+			return
+		}
+		r.mu.Unlock()
+	}
 }
 
 // names answers every name with the relay's own address, as a relay's
@@ -208,6 +243,7 @@ func (r *standIn) answer(w http.ResponseWriter, path string, got Request, gone <
 		a = all[min(r.taken[key], len(all)-1)]
 	}
 	r.taken[key]++
+	r.open++
 	r.mu.Unlock()
 	select {
 	case <-time.After(a.Wait):
@@ -225,6 +261,7 @@ func (r *standIn) answer(w http.ResponseWriter, path string, got Request, gone <
 	got.Done = time.Now()
 	r.mu.Lock()
 	_ = r.out.Encode(got)
+	r.open--
 	r.mu.Unlock()
 	if a.Drop || a.Cut {
 		panic(http.ErrAbortHandler) // closes the connection

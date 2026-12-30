@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -33,6 +32,10 @@ type Guest struct {
 
 	mu  sync.Mutex
 	log []string
+
+	// asking holds the relay to one mark at a time, and marks counts them.
+	asking sync.Mutex
+	marks  int
 }
 
 // Result is a command that ended in a guest.
@@ -178,23 +181,53 @@ func (g *Guest) Read(ctx context.Context, p string) (content string, ok bool, er
 // Requests are the requests the relay has answered, or given up on with their
 // client, in the order it received them.
 func (g *Guest) Requests(ctx context.Context) ([]Request, error) {
-	out, err := g.l.docker(ctx, "logs", g.relay)
-	if err != nil {
+	g.asking.Lock()
+	defer g.asking.Unlock()
+	if _, err := g.l.docker(ctx, "kill", "--signal", "HUP", g.relay); err != nil {
 		return nil, err
 	}
-	var rs []Request
-	d := json.NewDecoder(strings.NewReader(out))
+	g.marks++
+	ctx, cancel := context.WithTimeout(ctx, commandLimit)
+	defer cancel()
 	for {
-		var r Request
-		switch err := d.Decode(&r); {
-		case errors.Is(err, io.EOF):
-			slices.SortStableFunc(rs, func(a, b Request) int { return a.At.Compare(b.At) })
-			return rs, nil
-		case err != nil:
-			return nil, fmt.Errorf("the stand-in relay's record: %w", err)
+		// The runtime keeps the relay's output, and may be behind it too.
+		out, err := g.l.docker(ctx, "logs", g.relay)
+		if err != nil {
+			return nil, err
 		}
-		rs = append(rs, r)
+		rs, marks, err := record(out)
+		if err != nil {
+			return nil, err
+		}
+		if marks >= g.marks {
+			return rs, nil
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// record reads the stand-in relay's: its requests, in the order it received
+// them, and the last mark. A last line that is not whole yet is left out.
+func record(out string) (rs []Request, marks int, err error) {
+	for l := range strings.Lines(out) {
+		if !strings.HasSuffix(l, "\n") {
+			break
+		}
+		var line struct {
+			mark
+			Request
+		}
+		if err := json.Unmarshal([]byte(l), &line); err != nil {
+			return nil, 0, fmt.Errorf("the stand-in relay's record: %w", err)
+		}
+		if line.Mark > 0 {
+			marks = line.Mark
+			continue
+		}
+		rs = append(rs, line.Request)
+	}
+	slices.SortStableFunc(rs, func(a, b Request) int { return a.At.Compare(b.At) })
+	return rs, marks, nil
 }
 
 // relayServes waits until the stand-in relay listens.

@@ -1,11 +1,13 @@
 package executor
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestNewErrors: what a host or a target lacks is an error that names it, and
@@ -63,4 +65,29 @@ func dynamic(t *testing.T) string {
 		t.Skipf("%s is linked statically", sh)
 	}
 	return sh
+}
+
+// TestRecord: a request whose answer reached the guest before the relay wrote
+// its line is in the record once the mark asked for after it is, in the order
+// of its arrival and not of its end.
+func TestRecord(t *testing.T) {
+	var b strings.Builder
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	r := &standIn{open: 1, out: json.NewEncoder(&b)}
+	_ = r.out.Encode(Request{Method: "GET", Host: "artifacts", Path: "/second", At: at.Add(time.Second)})
+	marked := make(chan struct{})
+	go func() { r.mark(1); close(marked) }()
+	time.Sleep(20 * time.Millisecond)
+	r.mu.Lock()
+	_ = r.out.Encode(Request{Method: "GET", Host: "artifacts", Path: "/first", At: at})
+	r.open--
+	r.mu.Unlock()
+	<-marked
+	rs, marks, err := record(b.String() + `{"Method":"GE`)
+	if err != nil || marks != 1 || len(rs) != 2 || rs[0].Path != "/first" || rs[1].Path != "/second" {
+		t.Errorf("the record is %v with %d marks, %v", rs, marks, err)
+	}
+	if _, _, err := record("no JSON\n"); err == nil {
+		t.Error("a line that is no JSON is no error")
+	}
 }
