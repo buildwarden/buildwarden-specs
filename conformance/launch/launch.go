@@ -21,7 +21,9 @@
 // sandbox, boots a VM of its files as the qemu launcher would. For a driver
 // registry, which is files too, it makes an attachment that reads them, and
 // for a client of registries one that runs the client's command as a process
-// of this host, against registries it serves on loopback. A collector by
+// of this host, against registries it serves on loopback. For an
+// executor it makes one that runs it in containers (package executor). A
+// collector by
 // oci and a collector that listens are not built yet: the format names them so that it
 // does not assume a collector is started as a process or is its own
 // claimant. A target that needs one of them is an error that says so, never
@@ -79,6 +81,8 @@ func Attach(f target.File) (attach.Attachment, error) {
 		return NewRegistry(f.Path, f.Registry.Base, filepath.Dir(f.Path), nil)
 	case f.Role == "client":
 		return NewClient(f)
+	case f.Role == "executor":
+		return executorTarget(f)
 	// Before darwin's: firecracker's own refusal says why it does not run
 	// on this host.
 	case f.Launcher == "firecracker":

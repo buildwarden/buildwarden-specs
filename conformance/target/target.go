@@ -7,7 +7,8 @@
 //
 // The format, key by key:
 //
-//	role     = "relay" | "collector" | "release" | "registry" | "client"  required
+//	name     = "my-relay"                            optional: what a report calls the target, by default the file's path
+//	role     = "relay" | "collector" | "release" | "registry" | "client" | "executor"  required
 //	os       = ["linux", "darwin", "windows"]        required, the hosts it runs on (not for a release or a registry)
 //	launcher = "exec" | "oci" | "qemu" | "vz" | "firecracker" | "external"  required for a relay or a collector alone
 //
@@ -95,6 +96,10 @@
 //	prerelease    = false                            optional: its own version has a pre-release
 //	timeout       = "30s"                            optional: its bound on a registry file (REG-44)
 //
+//	[executor]                                       role "executor": what initializes a build environment
+//	binary  = "path"                                 the executor, one static file
+//	runtime = "docker"                               the container runtime that runs its guests
+//
 // A release target is files, not a running component: it has no os, no
 // launcher and no launcher's table, and names no producer and no digest.
 // Its source is an https URL or a path, relative to the file's directory,
@@ -122,6 +127,14 @@
 // separator says that the client takes one registry, prerelease that it is a
 // released client, and timeout that its bound is not declared; a timeout is
 // below a case's limit.
+//
+// An executor target is one file, the program that initializes a build
+// environment (executor-initialize), so it has no launcher. Its os is
+// ["linux"] alone: the harness runs it as root in containers of several Linux
+// systems, each beside a stand-in relay, on a network with no way out
+// (package executor). binary is relative to the file's directory, a bare name
+// too; runtime is looked up in PATH unless it is a path. Both are required,
+// with no default.
 //
 // A key the format does not name is an error, so a misspelt key is never
 // silently left out.
@@ -225,7 +238,7 @@ import (
 // that names one this harness does not know is an error that lists the ones
 // it does.
 var (
-	Roles       = []string{"relay", "collector", "release", "registry", "client"}
+	Roles       = []string{"relay", "collector", "release", "registry", "client", "executor"}
 	Launchers   = []string{"exec", "oci", "qemu", "vz", "firecracker", "external"}
 	OSes        = []string{"linux", "darwin", "windows"}
 	Modes       = []string{"host", "vm", "container"}
@@ -239,6 +252,8 @@ type File struct {
 	// it are relative to the file's directory.
 	Path string `toml:"-"`
 
+	// Name is what a report calls the target. Empty, it is Path.
+	Name     string   `toml:"name"`
 	Role     string   `toml:"role"`
 	OS       []string `toml:"os"`
 	Launcher string   `toml:"launcher"`
@@ -256,6 +271,7 @@ type File struct {
 	Release   *Release   `toml:"release"`
 	Registry  *Registry  `toml:"registry"`
 	Client    *Client    `toml:"client"`
+	Executor  *Executor  `toml:"executor"`
 }
 
 // Release is what a release target names: where the release is.
@@ -493,15 +509,15 @@ func (f File) check() error {
 	for _, t := range []struct {
 		role  string
 		given bool
-	}{{"release", f.Release != nil}, {"registry", f.Registry != nil}, {"client", f.Client != nil}} {
+	}{{"release", f.Release != nil}, {"registry", f.Registry != nil}, {"client", f.Client != nil}, {"executor", f.Executor != nil}} {
 		if t.given && f.Role != t.role {
-			return fmt.Errorf("the table [%s] is for a %s target, and this target's role is %s", t.role, t.role, f.Role)
+			return fmt.Errorf("the table [%s] is for %s target, and this target's role is %s", t.role, a(t.role), f.Role)
 		}
 	}
 	switch f.Role {
 	case "release":
 		return f.checkRelease()
-	case "registry", "client":
+	case "registry", "client", "executor":
 		if f.Relay != nil || f.Collector != nil {
 			return fmt.Errorf("the tables [relay] and [collector] are for a running component, and this target's role is %s", f.Role)
 		}
@@ -520,8 +536,11 @@ func (f File) check() error {
 			return fmt.Errorf("os names %q twice", o)
 		}
 	}
-	if f.Role == "client" {
+	switch f.Role {
+	case "client":
 		return f.checkClient()
+	case "executor":
+		return f.checkExecutor()
 	}
 	if err := oneOf("launcher", f.Launcher, Launchers); err != nil {
 		return err
@@ -950,4 +969,12 @@ func hostPort(key, v string) error {
 		return fmt.Errorf("%s %q is not host:port", key, v)
 	}
 	return nil
+}
+
+// a is the role with its article.
+func a(role string) string {
+	if role == "executor" {
+		return "an " + role
+	}
+	return "a " + role
 }

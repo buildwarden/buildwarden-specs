@@ -148,6 +148,16 @@ spec_version = [1, 2]
 prerelease = true
 timeout = "30s"
 `
+
+	executorFull = `
+name = "my-agent"
+role = "executor"
+os = ["linux"]
+
+[executor]
+binary = "dist/agent"
+runtime = "docker"
+`
 )
 
 // clientTable is clientFull's own table, as it is decoded.
@@ -400,6 +410,12 @@ spec_version = [1]
 			}},
 		},
 		{
+			// Its launcher is the runtime of its guests.
+			name: "an executor",
+			text: executorFull,
+			want: Declared{Role: "executor", Launcher: "docker", FreshInstances: true},
+		},
+		{
 			name: "a collector that listens",
 			text: `role = "collector"
 os = ["linux"]
@@ -439,6 +455,20 @@ read_back = { argv = ["export", "{out}", "{dir}"] }
 	}
 }
 
+// TestName: any target may have a name, and one without has none, so that a
+// report calls it by its file.
+func TestName(t *testing.T) {
+	for text, want := range map[string]string{executorFull: "my-agent", "name = \"ours\"\n" + clientFull: "ours", clientFull: ""} {
+		f, err := Parse("t.toml", text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Name != want {
+			t.Errorf("Name = %q, want %q", f.Name, want)
+		}
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -446,8 +476,10 @@ func TestParseErrors(t *testing.T) {
 		wantErr string
 	}{
 		{name: "not TOML", text: "role = relay\n", wantErr: "target file t.toml: toml:"},
-		{name: "no role", text: "", wantErr: "role is missing; it is one of relay, collector, release, registry, client"},
-		{name: "unknown role", text: `role = "driver"`, wantErr: `role "driver" is not one this harness knows (relay, collector, release, registry, client)`},
+		// The roles named are every one the harness knows, executor now
+		// among them.
+		{name: "no role", text: "", wantErr: "role is missing; it is one of relay, collector, release, registry, client, executor"},
+		{name: "unknown role", text: `role = "driver"`, wantErr: `role "driver" is not one this harness knows (relay, collector, release, registry, client, executor)`},
 		{name: "a release without [release]", text: `role = "release"`, wantErr: "a release target needs the table [release]"},
 		{name: "a release without a source", text: "role = \"release\"\n[release]\n", wantErr: "release.source is missing"},
 		{name: "a release at an http URL", text: strings.Replace(releaseDir, `"dist/relay"`, `"http://releases.example/relay/"`, 1), wantErr: `release.source "http://releases.example/relay/" is a URL that is not https`},
@@ -486,6 +518,15 @@ func TestParseErrors(t *testing.T) {
 		{name: "a client with a timeout of no unit", text: strings.Replace(clientFull, `"30s"`, `"30"`, 1), wantErr: `client.timeout "30" is not a duration above zero`},
 		{name: "a client with a timeout of a case's limit", text: strings.Replace(clientFull, `"30s"`, `"2m0s"`, 1), wantErr: "target file t.toml: [client] timeout 2m0s is not below a case's limit of 2m0s"},
 		{name: "a client with a key the format does not name", text: clientFull + "registries = [\"x\"]\n", wantErr: `key "client.registries" is not one the target-file format names`},
+		{name: "an executor without [executor]", text: "role = \"executor\"\nos = [\"linux\"]\n", wantErr: "an executor target needs the table [executor]"},
+		{name: "an executor without a binary", text: strings.Replace(executorFull, `binary = "dist/agent"`, "", 1), wantErr: "executor.binary is missing"},
+		{name: "an executor without a runtime", text: strings.Replace(executorFull, `runtime = "docker"`, "", 1), wantErr: "executor.runtime is missing: an executor target names the container runtime that runs its guests, and the harness has no default"},
+		{name: "an executor without os", text: strings.Replace(executorFull, `os = ["linux"]`, "", 1), wantErr: "os is missing"},
+		{name: "an executor for more than Linux", text: strings.Replace(executorFull, `["linux"]`, `["linux", "darwin"]`, 1), wantErr: `an executor's os is ["linux"] alone`},
+		{name: "an executor with a launcher", text: "launcher = \"exec\"\n" + executorFull, wantErr: "an executor target has no launcher"},
+		{name: "an executor with [relay]", text: executorFull + "[relay]\nmode = \"host\"\n", wantErr: "the tables [relay] and [collector] are for a running component, and this target's role is executor"},
+		{name: "a relay with [executor]", text: relayHost + "[executor]\nbinary = \"x\"\n", wantErr: "the table [executor] is for an executor target, and this target's role is relay"},
+		{name: "an executor with a key the format does not name", text: executorFull + "image = \"x\"\n", wantErr: `key "executor.image" is not one the target-file format names`},
 		{name: "a relay with [release]", text: relayHost + "[release]\nsource = \"x\"\n", wantErr: "the table [release] is for a release target, and this target's role is relay"},
 		{name: "role of the wrong type", text: "role = 1\n", wantErr: "target file t.toml: toml:"},
 		{name: "a version", text: "version = \"v0.1.0\"\n" + collectorDisk, wantErr: `key "version": a target file names no specification and no version`},

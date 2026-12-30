@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
+	"github.com/buildwarden/buildwarden-specs/conformance/executor"
 	"github.com/buildwarden/buildwarden-specs/conformance/registry"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
@@ -75,6 +76,29 @@ func (t *T) Client() attach.Client {
 		t.Fatalf("the component under test is a %s, not a client", t.a.Declared().Role)
 	}
 	return c
+}
+
+// Guest is a guest to run the executor under test in, for a case of the role
+// "executor": a fresh one, closed when the case ends, whose log a failure
+// gives.
+func (t *T) Guest(s executor.Setup) *executor.Guest {
+	e, ok := t.a.(attach.Executor)
+	if !ok {
+		t.Fatalf("the component under test is a %s, not an executor", t.a.Declared().Role)
+	}
+	g, err := e.Lab().Start(t.ctx, s)
+	if err != nil {
+		t.Fatalf("starting a guest: %v", err)
+	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("%s", g.Log())
+		}
+		if err := g.Close(); err != nil {
+			t.Errorf("closing a guest: %v", err)
+		}
+	})
+	return g
 }
 
 // Instance is an instance of the component under test started with p: a

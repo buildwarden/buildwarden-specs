@@ -143,10 +143,14 @@ func run(s spec.Spec, cases []runner.Case, args []string, stdout, stderr io.Writ
 	if !tf.RunsOn(runtime.GOOS) {
 		return fmt.Errorf("%s declares os %s, and this host's is %s", *targetFile, strings.Join(tf.OS, ", "), runtime.GOOS)
 	}
+	name := tf.Name
+	if name == "" {
+		name = *targetFile
+	}
 	r := runner.Runner{Spec: s.Directory, Version: l.Version, Harness: h, Models: conformance.ModelList()}
 	if !slices.ContainsFunc(cases, func(c runner.Case) bool { return c.Role == tf.Role }) {
 		return runner.Report{Spec: r.Spec, Version: r.Version, Harness: r.Harness, Models: r.Models,
-			Target: *targetFile, Role: tf.Role, Launcher: tf.Launcher}.Write(stdout)
+			Target: name, Role: tf.Role, Launcher: tf.Launcher}.Write(stdout)
 	}
 	if c := sandbox.Reexec(tf, append([]string{"run"}, args...)); c != nil {
 		return reexec(c, stdout, stderr)
@@ -157,7 +161,7 @@ func run(s spec.Spec, cases []runner.Case, args []string, stdout, stderr io.Writ
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	rep := r.Run(ctx, *targetFile, a, cases)
+	rep := r.Run(ctx, name, a, cases)
 	if err := rep.Write(stdout); err != nil {
 		return err
 	}

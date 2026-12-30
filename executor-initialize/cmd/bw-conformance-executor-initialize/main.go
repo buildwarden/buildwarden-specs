@@ -1,15 +1,19 @@
-// Command bw-conformance-executor-initialize lists the executor-initialize specification's requirements,
-// each with the reason it has no case, and prints its version and the
-// harness's. The specification has no suite yet, so run runs nothing.
+// Command bw-conformance-executor-initialize runs the executor-initialize
+// suite against the executor a target file names, lists the specification's
+// requirements, and prints its version and the harness's. The relay beside
+// each guest is a copy of this program.
 package main
 
 import (
 	"os"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/command"
+	"github.com/buildwarden/buildwarden-specs/conformance/executor"
 	executorinitialize "github.com/buildwarden/buildwarden-specs/executor-initialize"
+	"github.com/buildwarden/buildwarden-specs/executor-initialize/cases"
 )
 
 func main() {
-	os.Exit(command.Main(executorinitialize.Spec, nil, os.Args[1:], os.Stdout, os.Stderr))
+	executor.Main()
+	os.Exit(command.Main(executorinitialize.Spec, cases.Cases, os.Args[1:], os.Stdout, os.Stderr))
 }
