@@ -1,7 +1,8 @@
 # The requirements of executor-initialize/v1.md that no case checks, one to a line: the
 # identifier, a space and the reason (see the README's conventions). What INIT-2,
 # INIT-5 and INIT-15 ask of a launcher is not checked either; their cases check
-# the executor's part.
+# the executor's part. INIT-21's part of the launcher is held by the driver's own
+# tests and native builds.
 INIT-13 A requirement of macOS guests, which the suite has none of: an executor changes its system, and the suite throws a Linux container away after each case (Conformance). The reference executor's tests in buildwarden/buildwarden's cmd/warden-io, run on that system, hold it, and so do its native builds.
 INIT-14 A requirement of Windows guests, which the suite has none of: an executor changes its system, and the suite throws a Linux container away after each case (Conformance). The reference executor's tests in buildwarden/buildwarden's cmd/warden-io, run on that system, hold it, and so do its native builds.
 INIT-21 A requirement of macOS guests, which the suite has none of: an executor changes its system, and the suite throws a Linux container away after each case (Conformance). The reference executor's tests in buildwarden/buildwarden's cmd/warden-io, run on that system, hold it, and so do its native builds.

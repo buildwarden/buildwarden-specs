@@ -20,6 +20,12 @@ it will be released as.
   (INIT-6); `--ip` or `WARDEN_IP` on Linux and macOS (INIT-15); and `exclusive`
   on macOS and Windows (INIT-23). A launcher passes a new flag only to an
   executor that knows it (Versioning).
+- **On macOS the launcher gives the CA its trust, and the executor checks it**
+  (INIT-21). macOS 27.2.1 refuses root a change of the trust settings, so
+  `security add-trusted-cert`, which v0.1.0 asked for, cannot work in a guest with
+  no user. The executor stops when the system does not trust the CA, changes no
+  trust setting and no right, and still puts the CA in the System keychain and
+  `/etc/ssl/cert.pem`.
 - **`exclusive` on Linux lasts** (INIT-19). It covers `/etc/pki/tls/certs`, which
   OpenSSL reads on Enterprise Linux 10, and the other bundles of Red Hat style
   systems; it writes through their links and keeps them, but for one whose
