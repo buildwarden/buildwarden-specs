@@ -11,7 +11,7 @@
 // check reads it. docs runs the checks that read documents only; modules,
 // the module checks a parser can make; release, the release checks of the
 // change from the merge base of <ref> and HEAD to the working tree, with
-// -program those of a program trunk's change (check.Release), whose harness
+// -program those of a pre-release branch's change (check.Release), whose harness
 // is measured from its newest pre-release tag instead. tag is the
 // release workflow's check of the tag it releases: the checkout is at the
 // tagged commit, the tag's vX.Y.Z is the version at the head of its
@@ -19,7 +19,7 @@
 // version that is tagged, a release's a release. A release,
 // <directory>/vX.Y.Z, is on the -main ref. A pre-release,
 // <directory>/vX.Y.Z-dev.N or -rc.N, is on one of the -program refs, the
-// program trunks; with -pushed, given when the tag has just been pushed and
+// pre-release branches; with -pushed, given when the tag has just been pushed and
 // not on a rerun, its vX.Y.Z is also newer than every release of its
 // directory.
 package main
@@ -63,7 +63,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fset := flag.NewFlagSet("release", flag.ContinueOnError)
 		fset.SetOutput(stderr)
 		base := fset.String("base", "", "the ref the change is measured from, such as origin/main")
-		program := fset.Bool("program", false, "the change is a program trunk's, whose directories the loop tags as pre-releases")
+		program := fset.Bool("program", false, "the change is a pre-release branch's, whose directories are tagged as pre-releases")
 		if fset.Parse(args[1:]) != nil || *base == "" {
 			fmt.Fprint(stderr, usage)
 			return 2
@@ -74,7 +74,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fset.SetOutput(stderr)
 		onto := fset.String("main", "", "the ref a release's commit must be on, such as origin/main")
 		var programs []string
-		fset.Func("program", "a program trunk a pre-release's commit may be on, such as origin/program/componentization; may be given more than once", func(ref string) error {
+		fset.Func("program", "a pre-release branch, one a pre-release's commit may be on, such as origin/main; may be given more than once", func(ref string) error {
 			if ref == "" {
 				return errors.New("an empty ref")
 			}
@@ -102,7 +102,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // release gathers from git what the release check needs: for the harness
 // and each specification, whether the change touches it and which tags it
 // has. A directory is touched when the working tree differs in it from the
-// merge base of base and HEAD. A program trunk's harness is measured
+// merge base of base and HEAD. A pre-release branch's harness is measured
 // otherwise, by harnessFrom.
 func release(repo fs.FS, base string, program bool, specs []string) error {
 	mb, err := git("merge-base", base, "HEAD")
@@ -139,14 +139,14 @@ func release(repo fs.FS, base string, program bool, specs []string) error {
 	return check.Release(repo, dirs, program)
 }
 
-// harnessFrom is the commit a program trunk's change to the harness is
+// harnessFrom is the commit a pre-release branch's change to the harness is
 // measured from: the harness's newest pre-release tag of the version at the
 // head of conformance/CHANGELOG.md, given the versions of its tags. The
-// trunk's harness differs from main's for as long as the program runs, so
-// from the merge base with main every change into the trunk would count the
-// trunk's own harness work as its own; from the tag, a change touches the
-// harness only when its tree's harness is no longer the one tagged, which
-// is when wf tag-next pushes the next -dev tag for it. While the head has
+// branch's harness may be ahead of that tag, and a program branch's differs
+// from main's for as long as the program runs, so the merge base would not
+// say whether the tree's harness is the one tagged; from the tag, a change
+// touches the harness only when it is not, which is when the harness needs
+// its next -dev tag. While the head has
 // no pre-release tag there is nothing tagged to measure from, and the
 // change is measured from mb, the merge base, as every other directory is.
 func harnessFrom(repo fs.FS, versions []string, mb string) (string, error) {
@@ -188,7 +188,7 @@ func tagged(dir string) ([]string, error) {
 // working tree is the tagged commit's, so the files read are the release's;
 // for a release, that the commit is on onto, the ref of main; for a
 // pre-release, that the commit is on one of programs, the refs of the
-// program trunks, and, when pushed, that its vX.Y.Z is newer than every
+// pre-release branches, and, when pushed, that its vX.Y.Z is newer than every
 // release of its directory, so that it orders above what is released and
 // below the release still to come; and for a specification's tag, that the
 // harness version its go.mod requires is tagged, so that go install can
@@ -226,12 +226,12 @@ func tag(repo fs.FS, onto string, programs []string, pushed bool, name string, s
 		return harnessTagged(repo, t)
 	}
 	if len(programs) == 0 {
-		return fmt.Errorf("the tag %s is a pre-release, and no program trunk is named (-program): a pre-release is a tag on a program trunk", name)
+		return fmt.Errorf("the tag %s is a pre-release, and no pre-release branch is named (-program): a pre-release is a tag on one", name)
 	}
 	on := false
 	for _, ref := range programs {
 		if _, err := git("rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
-			return fmt.Errorf("the program trunk %s: %w (the checkout needs the program trunks; in a workflow, a checkout with fetch-depth 0)", ref, err)
+			return fmt.Errorf("the pre-release branch %s: %w (the checkout needs it; in a workflow, a checkout with fetch-depth 0)", ref, err)
 		}
 		if _, err := git("merge-base", "--is-ancestor", commit, ref); err == nil {
 			on = true
@@ -239,7 +239,7 @@ func tag(repo fs.FS, onto string, programs []string, pushed bool, name string, s
 		}
 	}
 	if !on {
-		return fmt.Errorf("the tag %s is not on %s: a pre-release is a tag on a program trunk", name, strings.Join(programs, " or "))
+		return fmt.Errorf("the tag %s is not on %s: a pre-release is a tag on a branch that -program names", name, strings.Join(programs, " or "))
 	}
 	if pushed {
 		versions, err := tagged(t.Dir)
@@ -261,8 +261,8 @@ func tag(repo fs.FS, onto string, programs []string, pushed bool, name string, s
 // harnessTagged checks that the harness version a specification's tagged
 // go.mod requires has its tag, which go install resolves when it builds the
 // tag: a release's requirement is a release, and a pre-release's may be a
-// pre-release of the harness on the program trunk, whose tag the loop
-// pushes before the specifications'. The harness's own tag requires none.
+// pre-release of the harness, whose tag is pushed before the
+// specifications'. The harness's own tag requires none.
 func harnessTagged(repo fs.FS, t check.Tagged) error {
 	if t.Dir == check.Harness {
 		return nil

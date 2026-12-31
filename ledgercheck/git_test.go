@@ -7,7 +7,9 @@ import (
 	"testing"
 )
 
-const trunk = "program/componentization"
+// trunk is a program's branch. The checks take it, and main, as the branch that
+// -program names.
+const trunk = "program/next"
 
 // history makes a repository of one ledger directory, metadata-a, with this
 // history, and returns it with its commits by name:
@@ -132,11 +134,11 @@ func TestRelease(t *testing.T) {
 	}{
 		{"nothing changed", "", []string{"v0.1.0"}, true, ""},
 		{"a first release", "v0.1.0", nil, true, ""},
-		{"a first release of another version", "v0.2.0", nil, true, log + " names v0.2.0 at its head, and a program trunk's change to metadata-a heads it with v0.1.0"},
+		{"a first release of another version", "v0.2.0", nil, true, log + " names v0.2.0 at its head, and on a pre-release branch a change to metadata-a heads it with v0.1.0"},
 		{"the released version", "v0.1.0", []string{"v0.1.0"}, false, "metadata-a/v0.1.0 is already tagged"},
 		{"a patch on main", "v0.1.1", []string{"v0.1.0", "v0.2.0-dev.1"}, false, ""},
-		{"a patch on a program trunk", "v0.1.1", []string{"v0.1.0"}, true, "heads it with v0.2.0, the next minor"},
-		{"the next minor on a program trunk", "v0.2.0", []string{"v0.1.0", "v0.2.0-dev.1"}, true, ""},
+		{"a patch on a pre-release branch", "v0.1.1", []string{"v0.1.0"}, true, "heads it with v0.2.0, the next minor"},
+		{"the next minor on a pre-release branch", "v0.2.0", []string{"v0.1.0", "v0.2.0-dev.1"}, true, ""},
 		{"no version", "soon", nil, false, log + `: the first version heading is "## soon"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -159,18 +161,23 @@ func TestTag(t *testing.T) {
 		tag   string // made for the case
 		at    string
 		also  string // a release tagged on main besides
+		on    string // the pre-release branch, or trunk
 		rerun bool
 		want  string
 	}{
 		{name: "a release on main", tag: "metadata-a/v0.1.0", at: "c1"},
-		{name: "a release on the program trunk alone", tag: "metadata-a/v0.2.0", at: "c2",
+		{name: "a release on the program branch alone", tag: "metadata-a/v0.2.0", at: "c2",
 			want: "is not on main: a release is a tag on main"},
 		{name: "a release at another version", tag: "metadata-a/v0.3.0", at: "c3",
 			want: "metadata-a/CHANGELOG.md names v0.2.0 at its head, and the tag metadata-a/v0.3.0 is of v0.3.0"},
-		{name: "a pre-release on the program trunk", tag: "metadata-a/v0.2.0-dev.1", at: "c2"},
-		{name: "an -rc pre-release on the program trunk", tag: "metadata-a/v0.2.0-rc.1", at: "c2"},
+		{name: "a pre-release on the program branch", tag: "metadata-a/v0.2.0-dev.1", at: "c2"},
+		{name: "an -rc pre-release on the program branch", tag: "metadata-a/v0.2.0-rc.1", at: "c2"},
 		{name: "a pre-release on main alone", tag: "metadata-a/v0.2.0-dev.1", at: "c3",
-			want: "is not on program/componentization: a pre-release is a tag on a program trunk"},
+			want: "is not on program/next: a pre-release is a tag on a branch that -program names"},
+		// As main is until 1.0.0, when the program's branch is named no more.
+		{name: "a pre-release on main, named as the pre-release branch", tag: "metadata-a/v0.2.0-dev.1", at: "c3", on: "main"},
+		{name: "a pre-release on the program branch alone, with main named", tag: "metadata-a/v0.2.0-dev.1", at: "c2", on: "main",
+			want: "is not on main: a pre-release is a tag on a branch that -program names"},
 		{name: "a pre-release at another version", tag: "metadata-a/v0.3.0-dev.1", at: "c2",
 			want: "names v0.2.0 at its head, and the tag metadata-a/v0.3.0-dev.1 is of v0.3.0"},
 		{name: "a pre-release of a released version", tag: "metadata-a/v0.2.0-dev.1", at: "c2", also: "metadata-a/v0.2.0",
@@ -188,7 +195,11 @@ func TestTag(t *testing.T) {
 				git(t, r, "tag", tc.also, c["c3"])
 			}
 			git(t, r, "checkout", "-q", "--detach", c[tc.at])
-			holds(t, r.tag("main", []string{trunk}, !tc.rerun, tc.tag, []string{"build-ledger", "metadata-a"}), tc.want)
+			on := trunk
+			if tc.on != "" {
+				on = tc.on
+			}
+			holds(t, r.tag("main", []string{on}, !tc.rerun, tc.tag, []string{"build-ledger", "metadata-a"}), tc.want)
 		})
 	}
 }

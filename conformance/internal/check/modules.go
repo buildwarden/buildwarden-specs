@@ -22,12 +22,11 @@ const WorkFile = "go.work"
 // modules, and its replace lines are the harness's, pointing it at
 // ./conformance: one at the version at the head of conformance/CHANGELOG.md,
 // and one at each pre-release of that version, vX.Y.Z-dev.N or -rc.N, that
-// a specification's go.mod requires, which a program trunk's go.mod may (see
+// a specification's go.mod requires, which one on a pre-release branch may (see
 // Release). A workspace module can only be replaced at a version, and a
 // required version with no tag yet builds only through such a line. A
 // replace line at a pre-release no go.mod requires is refused as stray, so
-// one left over from a program trunk fails on main, whose go.mod files
-// require the harness's release. That
+// one left over fails once the go.mod files require another version. That
 // go.mod and go.sum are what make tidy writes is the Makefile's check-tidy.
 func Modules(fsys fs.FS, specs []string) error {
 	var p problems
@@ -167,7 +166,7 @@ type DirRelease struct {
 	// Dir is the directory: a specification's, or the harness's.
 	Dir string
 	// Changed says whether the change under check touches the directory.
-	// For the harness of a program trunk's change, it says whether the
+	// For the harness of a pre-release branch's change, it says whether the
 	// tree's harness differs from its newest pre-release tag of its head,
 	// when it has one: whether it is still the harness that tag names.
 	Changed bool
@@ -179,24 +178,22 @@ type DirRelease struct {
 // the change touches has, at the head of its CHANGELOG.md, a version higher
 // than its newest release tag, and a specification among them names in its
 // go.mod the harness at the version at the head of conformance/CHANGELOG.md.
-// The program trunk's pre-release tags do not count: main may still release
-// a patch or a minor of a directory below the version the program's
-// pre-releases are of, and its merge of the program trunk releases that
-// version itself.
+// Pre-release tags do not count: a patch or a minor of a directory may still
+// be released below the version its pre-releases are of.
 //
-// With program, the change is a program trunk's, whose directories the loop
-// tags as pre-releases (wf tag-next): a changed directory's head is then
-// exactly NextRelease of its tags, the next minor after its newest release,
-// which is the version tag-next proposes pre-releases of. A changed
+// With program, the change is a pre-release branch's: one whose changes are
+// tagged as pre-releases until they are released. main is one until
+// BuildWarden 1.0.0, and so is a program's branch. A changed directory's head
+// is then exactly NextRelease of its tags, the next minor after its newest
+// release, which is the version its pre-releases are of. A changed
 // specification's go.mod requires the harness's head when that is released;
 // when it is not, the harness's head has only pre-release tags, and a
 // specification's pre-release is built by go install from the version its
 // go.mod requires, so the go.mod requires a pre-release of the head,
 // vX.Y.Z-dev.N or -rc.N, that is what the tree's harness is: the harness's
 // newest pre-release of its head, or, when the change touches the harness
-// too, the -dev tag wf tag-next pushes for it at this merge (NextPre).
-// Only a program trunk may: main's specifications name the harness's
-// release.
+// too, the next -dev tag, which is the one made of this change (NextPre).
+// Without program, a specification names the harness's release.
 func Release(fsys fs.FS, dirs []DirRelease, program bool) error {
 	var p problems
 	harness, err := harnessVersion(fsys)
@@ -207,13 +204,13 @@ func Release(fsys fs.FS, dirs []DirRelease, program bool) error {
 			harnessDir = d
 		}
 	}
-	// On a program trunk, the harness version a changed specification
+	// On a pre-release branch, the harness version a changed specification
 	// requires, and why, when the head is not released.
 	wantHarness, why := harness, ""
 	if program && harness != "" && !slices.Contains(Releases(harnessDir.Tags), harness) {
 		if harnessDir.Changed {
 			wantHarness = NextPre(harnessDir.Tags, harness, "dev")
-			why = "the -dev tag wf tag-next pushes for the harness this change touches"
+			why = "the next -dev tag of the harness, which this change touches"
 		} else {
 			wantHarness = Newest(PrereleasesOf(harnessDir.Tags, harness))
 			why = "the harness's newest pre-release of its head, which is what the tree's harness is"
@@ -234,13 +231,13 @@ func Release(fsys fs.FS, dirs []DirRelease, program bool) error {
 			p.add(file, err)
 			continue
 		}
-		// Releases only: a program trunk's pre-releases are of a version
-		// main's own patches and minors may stay below, and NextRelease is
-		// above every pre-release a program trunk tags of it.
+		// Releases only: pre-releases are of a version that a branch's
+		// patches and minors may stay below, and NextRelease is the release
+		// that comes after every one of them.
 		if newest := Newest(Releases(d.Tags)); newest != "" && semver.Compare(v, newest) <= 0 {
 			p.addf(file, "names %s at its head, and %s/%s is already tagged: a change to %s adds a newer version", v, d.Dir, newest, d.Dir)
 		} else if next := NextRelease(d.Tags); program && v != next {
-			p.addf(file, "names %s at its head, and a program trunk's change to %s heads it with %s, the next minor after its newest release, which the loop's pre-release tags %s/%s-dev.N are of", v, d.Dir, next, d.Dir, next)
+			p.addf(file, "names %s at its head, and on a pre-release branch a change to %s heads it with %s, the next minor after its newest release, which the pre-release tags %s/%s-dev.N are of", v, d.Dir, next, d.Dir, next)
 		}
 		if d.Dir == Harness || harness == "" {
 			continue
@@ -255,13 +252,13 @@ func Release(fsys fs.FS, dirs []DirRelease, program bool) error {
 			switch {
 			case got == wantHarness:
 			case wantHarness == "":
-				p.addf(mod, "requires the harness at %q, and the head of conformance/CHANGELOG.md, %s, is neither released nor tagged as a pre-release: a program trunk's specification requires a tagged pre-release of the harness's head, so change the harness and the specification together, or merge the specification once wf tag-next has tagged the harness", got, harness)
+				p.addf(mod, "requires the harness at %q, and the head of conformance/CHANGELOG.md, %s, is neither released nor tagged as a pre-release: on a pre-release branch a specification requires a tagged pre-release of the harness's head, so change the harness and the specification together, or merge the specification once the harness is tagged", got, harness)
 			case got == harness:
-				p.addf(mod, "requires the harness at %s, the head of conformance/CHANGELOG.md, which has no release tag: a program trunk's specification requires %s, %s (go install builds its pre-release from the version its go.mod requires)", got, wantHarness, why)
+				p.addf(mod, "requires the harness at %s, the head of conformance/CHANGELOG.md, which has no release tag: on a pre-release branch a specification requires %s, %s (go install builds its pre-release from the version its go.mod requires)", got, wantHarness, why)
 			case wantHarness == harness:
-				p.addf(mod, "requires the harness at %q, and the head of conformance/CHANGELOG.md is %s, which is released: a program trunk's specification requires it", got, harness)
+				p.addf(mod, "requires the harness at %q, and the head of conformance/CHANGELOG.md is %s, which is released: on a pre-release branch a specification requires it", got, harness)
 			default:
-				p.addf(mod, "requires the harness at %q, and the head of conformance/CHANGELOG.md is %s: a program trunk's specification requires %s, %s", got, harness, wantHarness, why)
+				p.addf(mod, "requires the harness at %q, and the head of conformance/CHANGELOG.md is %s: on a pre-release branch a specification requires %s, %s", got, harness, wantHarness, why)
 			}
 			continue
 		}
@@ -269,7 +266,7 @@ func Release(fsys fs.FS, dirs []DirRelease, program bool) error {
 			continue
 		}
 		if of, ok := PrereleaseOf(got); ok && of == harness {
-			p.addf(mod, "requires the harness at %q, a pre-release, and the head of conformance/CHANGELOG.md is %s: only a program trunk's specification requires a pre-release of the harness", got, harness)
+			p.addf(mod, "requires the harness at %q, a pre-release, and the head of conformance/CHANGELOG.md is %s: only on a pre-release branch does a specification require a pre-release of the harness", got, harness)
 			continue
 		}
 		p.addf(mod, "requires the harness at %q, and the head of conformance/CHANGELOG.md is %s", got, harness)

@@ -441,7 +441,7 @@ These hold in every other specification directory.
 
 A release is a tag `<directory>/vX.Y.Z` on a commit of `main`, one directory
 to a tag, at the version at the head of that directory's `CHANGELOG.md`; a
-pre-release, below, is one with a suffix on a program trunk. A tag
+pre-release, below, is one with a suffix on a pre-release branch. A tag
 is never moved: a fault found after a release is fixed by a pull request and a
 new release of the directory at fault.
 
@@ -463,40 +463,40 @@ new release of the directory at fault.
   `go install` resolves it.
 - **A pre-release** is a tag `<directory>/vX.Y.Z-dev.N` or
   `<directory>/vX.Y.Z-rc.N`, `N` counting from 1, the harness's included,
-  which the development loop pushes on the program trunk
-  `program/componentization`. Its commit is on the program trunk, and its
-  `vX.Y.Z` is the version at the head of the directory's `CHANGELOG.md`, the
-  next minor after the directory's newest release, which is what the loop's
-  `wf tag-next` proposes and what `ci` requires of a program trunk's change
-  (`make check-release PROGRAM=1`). So it orders above every release and
-  below the release still to come; when pushed, a tag whose `vX.Y.Z` is not
+  pushed when a consumer's pin needs one. Its commit is on a *pre-release
+  branch*, one whose changes are tagged as pre-releases until they are
+  released: `main`, until BuildWarden 1.0.0, and a program's branch while the
+  program runs, now `program/componentization`. Its `vX.Y.Z` is the version at
+  the head of the directory's `CHANGELOG.md`, the next minor after the
+  directory's newest release, which is what `ci` requires of a change to a
+  pre-release branch (`make check-release PROGRAM=1`). So it orders above every
+  release and below the release still to come; when pushed, a tag whose `vX.Y.Z` is not
   newer than every release is refused. It is built and attached as a
   release is, and published as a GitHub pre-release that is never marked
   latest, with the `CHANGELOG.md` section of `vX.Y.Z` as its notes. Any
-  other suffix is refused. Only a program trunk's pins may name a
-  pre-release.
-- **A specification's go.mod on a program trunk** requires the harness at
+  other suffix is refused.
+- **A specification's go.mod on a pre-release branch** requires the harness at
   the head of `conformance/CHANGELOG.md` when that is released. When it is
   not, the harness's head has only pre-release tags and `go install`
   resolves the version the `go.mod` requires, so a changed specification
   requires the pre-release the tree's harness is: the harness's newest
   pre-release of its head, `conformance vX.Y.Z-dev.N` or `-rc.N`, or, when
-  the same change touches the harness, the next `-dev` tag `wf tag-next`
-  pushes for it at that merge (`make check-release PROGRAM=1` checks which).
+  the same change touches the harness, the next `-dev` tag, which
+  is made of that change (`make check-release PROGRAM=1` checks which).
   A change touches the harness when its tree's `conformance/` differs from
-  that newest pre-release tag, not from `main`, from which the program
-  trunk's harness differs for as long as the program runs; while the
-  harness's head has no pre-release tag, when it differs from the merge base
-  with `main`, as for every other directory.
+  that newest pre-release tag, not from `main`, whose harness may be ahead of
+  it and from which a program's differs for as long as the program runs;
+  while the harness's head has no pre-release tag, when it differs from the
+  merge base with `main`, as for every other directory.
   `go.work` then replaces that version by `./conformance` too, and a replace
   line at a pre-release no `go.mod` requires is refused. The harness's tag
   is pushed first, and the `release` workflow confirms the required harness
-  version is tagged before it builds (a release's must be a release). On
-  `main`, a specification requires the harness's release.
-- **Main's releases ignore the pre-releases.** A change on `main` heads a
-  directory above its newest release, not its newest tag, so it may still
-  release a patch or a minor below the version a program trunk's
-  pre-releases are of.
+  version is tagged before it builds (a release's must be a release).
+- **From BuildWarden 1.0.0, `main` is no pre-release branch.** A
+  specification there requires the harness's release, and a change heads a
+  directory above its newest release, not its newest tag, so a patch or a
+  minor may still be released below the version that a pre-release is of
+  (`make check-release`, without `PROGRAM`).
 - **Tags are pushed one to a push,** because a push of more than three tags
   starts no workflow run. A run that was missed or that failed is made again
   by hand, `release` with the existing tag as its input, without touching

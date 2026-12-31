@@ -123,8 +123,9 @@ func (r repo) tagged(dir string) ([]string, error) {
 }
 
 // release holds the head of each changed directory's CHANGELOG.md to a version
-// newer than its newest release. A program trunk's is exactly the next minor,
-// which the loop's pre-release tags are of.
+// newer than its newest release. On a pre-release branch, which program
+// says it is, it is exactly the next minor, which the pre-release tags are of.
+// main is one until BuildWarden 1.0.0, and so is a program's branch.
 func (r repo) release(base string, program bool, dirs []string) error {
 	var p problems
 	for _, dir := range dirs {
@@ -152,7 +153,7 @@ func (r repo) release(base string, program bool, dirs []string) error {
 		if newest != "" && semver.Compare(head, newest) <= 0 {
 			p.addf("%s/CHANGELOG.md names %s at its head, and %s/%s is already tagged: a change to %s adds a newer version", dir, head, dir, newest, dir)
 		} else if program && head != next {
-			p.addf("%s/CHANGELOG.md names %s at its head, and a program trunk's change to %s heads it with %s, the next minor after its newest release", dir, head, dir, next)
+			p.addf("%s/CHANGELOG.md names %s at its head, and on a pre-release branch a change to %s heads it with %s, the next minor after its newest release", dir, head, dir, next)
 		}
 	}
 	return p.err()
@@ -160,7 +161,7 @@ func (r repo) release(base string, program bool, dirs []string) error {
 
 // tag checks the tag name, which the checkout must be at, before it is
 // released: a release is on onto, main's ref; a pre-release is on one of
-// programs, the program trunks' refs, and, when it has just been pushed, newer
+// programs, the pre-release branches' refs, and, when it has just been pushed, newer
 // than every release; and either is of the version at the head of its
 // directory's CHANGELOG.md. A pre-release that is run again by hand may be of a
 // version released since.
@@ -189,7 +190,7 @@ func (r repo) tag(onto string, programs []string, pushed bool, name string, dirs
 	pre := preRe.FindStringSubmatch(version)
 	switch {
 	case pre != nil:
-		of, refs, trunk = pre[1], programs, "a pre-release is a tag on a program trunk"
+		of, refs, trunk = pre[1], programs, "a pre-release is a tag on a branch that -program names"
 	case !releaseRe.MatchString(version):
 		return fmt.Errorf("the tag %s is not <directory>/vX.Y.Z, or a pre-release <directory>/vX.Y.Z-dev.N or -rc.N, N counting from 1", name)
 	}

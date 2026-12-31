@@ -20,7 +20,7 @@ it was at that tag.
 build-ledger/
   README.md                      this index
   v<N>.md                        ledger wire format, one per major version (prose only)
-  v<N+1>.md                      a working draft of the next major version, on a program trunk only
+  v<N+1>.md                      a working draft of the next major version, on a program's branch only
 metadata-<name>/
   v<N>.md                        a record metadata schema's document
   v<N>.schema.json               ... and its machine schema, beside it
@@ -36,18 +36,19 @@ A schema and its document share a major version and change together; a new
 major version adds `v<N+1>.schema.json` and `v<N+1>.md` beside the old pair,
 which stays for ledgers already written.
 
-While the componentization program runs, the next major version of
-the ledger format, or of a schema it adds or changes, may be developed as a
-*working draft* beside the current one, on a program trunk only. Each draft
-document opens with this status block:
+The next major version of the ledger format, or of a schema it adds or
+changes, may be developed as a *working draft* beside the current one, on a
+program's branch (`program/<name>`) only. `main` takes no draft, although it
+takes pre-releases until BuildWarden 1.0.0. Each draft document opens with
+this status block:
 
 > **Working draft, unreleased.** Not a released version of the
 > ledger format. No released or pre-released build writes it; it may change
-> until the program lands, when it is finalized as v<N>.
+> until it is finalized as v<N>.
 
 and the Documents list below names it "v<N> (working draft, unreleased)". Only
 tests and conformance suites write a draft; every ledger a release wrote is
-v1. A draft reaches `main` only finalized, when the program lands:
+v1. A draft reaches `main` only finalized:
 `make check-ledger` fails a document with the status block on a pull
 request or push to `main`.
 

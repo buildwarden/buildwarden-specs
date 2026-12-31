@@ -258,7 +258,7 @@ func checkDraft(p *problems, file, text, indexText, into string) {
 		return
 	}
 	if into == "main" {
-		p.addf("%s is a working draft: it reaches main only finalized, when the program lands", file)
+		p.addf("%s is a working draft: it reaches main only finalized", file)
 	}
 	link := "(../" + file + ")"
 	if path.Dir(file) == wire {
