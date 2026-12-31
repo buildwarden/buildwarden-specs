@@ -140,7 +140,7 @@ func TestDocs(t *testing.T) {
 		}, want: "0 rows of its table name `" + openID + "`"},
 
 		// Working drafts.
-		{name: "a listed draft, to the program trunk", into: "program/componentization", edit: func(m fstest.MapFS) {
+		{name: "a listed draft, to a program branch", into: "program/next", edit: func(m fstest.MapFS) {
 			m[wire+"/v2.md"] = file(draft)
 			add(m, index, "\n- [Wire format, v2 (working draft, unreleased)](v2.md)\n")
 		}},
@@ -152,11 +152,11 @@ func TestDocs(t *testing.T) {
 			m[wire+"/v2.md"] = file(draft)
 			add(m, index, "\n- [Wire format, v2 (working draft, unreleased)](v2.md)\n")
 		}, want: "build-ledger/v2.md is a working draft: it reaches main only finalized"},
-		{name: "a draft the index lists as released", into: "program/componentization", edit: func(m fstest.MapFS) {
+		{name: "a draft the index lists as released", into: "program/next", edit: func(m fstest.MapFS) {
 			m[wire+"/v2.md"] = file(draft)
 			add(m, index, "\n- [Wire format, v2](v2.md)\n")
 		}, want: "does not list build-ledger/v2.md as (working draft, unreleased)"},
-		{name: "a draft of a schema's document, listed in the table", into: "program/componentization", edit: func(m fstest.MapFS) {
+		{name: "a draft of a schema's document, listed in the table", into: "program/next", edit: func(m fstest.MapFS) {
 			m[open+"/v2.md"], m[open+"/v2.schema.json"] = file(draft), schema(newID)
 			add(m, index, strings.Replace(row(newID, open, "v2"), "v2.md) |", "v2.md) (working draft, unreleased) |", 1))
 		}},

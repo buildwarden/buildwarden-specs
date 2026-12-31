@@ -7,6 +7,11 @@ line of `go.work` to it.
 
 ## v0.3.0
 
+- `speccheck release -program` and `speccheck tag -program` name no one
+  branch. The rules they hold a change and a tag to are those of a pre-release
+  branch, one whose changes are tagged as pre-releases until they are
+  released: `main` is one until BuildWarden 1.0.0, and so is a program's
+  branch. What they check is unchanged, and their messages say so.
 - An executor is a role of the target format, `role = "executor"`, with no
   launcher: the table `[executor]` has `binary`, one file, and `runtime`, the
   container runtime, both required, and `os` is `["linux"]` alone.

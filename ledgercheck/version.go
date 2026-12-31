@@ -46,7 +46,7 @@ func newestRelease(versions []string) string {
 	return newest
 }
 
-// nextMinor is the version a program trunk's change is of, given the newest
+// nextMinor is the version a pre-release branch's change is of, given the newest
 // release: the next minor, or v0.1.0 when there is no release.
 func nextMinor(newest string) (string, error) {
 	if newest == "" {

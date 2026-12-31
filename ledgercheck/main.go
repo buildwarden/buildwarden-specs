@@ -30,8 +30,8 @@
 // conformance/internal) holds the other specifications to, but for what those
 // say of the harness, which no directory here requires: release, that a
 // directory changed since the merge base heads its CHANGELOG.md with a version
-// newer than its newest release, on a program trunk the next minor; tag, that
-// the tag being released is on main, or a pre-release on a program trunk, and
+// newer than its newest release, on a pre-release branch the next minor; tag, that
+// the tag being released is on main, or a pre-release on a pre-release branch, and
 // of the version at that head.
 //
 // It is a module of its own, and no specification: nothing requires it, and it
@@ -86,13 +86,13 @@ func run(root string, args []string, stdout, stderr io.Writer) int {
 		check = func(dirs []string) error { return r.pairs(*base, dirs, stdout) }
 	case "release":
 		base := flags.String("base", "", "the ref the change is measured from")
-		program := flags.Bool("program", false, "the change is a program trunk's")
+		program := flags.Bool("program", false, "the change is a pre-release branch's")
 		missing = func() bool { return *base == "" }
 		check = func(dirs []string) error { return r.release(*base, *program, dirs) }
 	case "tag":
 		onto := flags.String("main", "", "the ref a release's commit must be on")
 		var programs []string
-		flags.Func("program", "a program trunk a pre-release's commit may be on; may be given more than once",
+		flags.Func("program", "a pre-release branch, one a pre-release's commit may be on; may be given more than once",
 			func(ref string) error {
 				if ref == "" {
 					return errors.New("an empty ref")
