@@ -78,7 +78,7 @@ func TestModules(t *testing.T) {
 		{name: "go.work missing a module", change: replace("go.work", "\t./collector-inputs\n", ""),
 			wantErr: []string{"go.work: does not use ./collector-inputs"}},
 		{name: "go.work using a module that is not one of them", change: replace("go.work", "\t./collector-inputs\n", "\t./collector-inputs\n\t./tools\n"),
-			wantErr: []string{"go.work: uses ./tools, which is not one of the seven modules"}},
+			wantErr: []string{"go.work: uses ./tools, which is not one of the modules"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -92,7 +92,7 @@ func TestModules(t *testing.T) {
 }
 
 // atMinor heads relay-claim's CHANGELOG.md with v0.3.0, the next minor
-// after a release v0.2.x, as a program trunk's change does.
+// after a release v0.2.x, as a pre-release branch's change does.
 func atMinor(fsys fstest.MapFS) {
 	replace("relay-claim/CHANGELOG.md", "## v0.3.1\n\n", "")(fsys)
 }
@@ -118,7 +118,7 @@ func TestRelease(t *testing.T) {
 		name    string
 		change  func(fstest.MapFS)
 		dirs    []DirRelease
-		program bool // a program trunk's change
+		program bool // a pre-release branch's change
 		wantErr []string
 	}{
 		{name: "versions above the newest tags pass", dirs: changed("v0.3.0", "v0.2.0")},
@@ -142,69 +142,69 @@ func TestRelease(t *testing.T) {
 			wantErr: []string{"relay-claim/CHANGELOG.md: no version heading"}},
 		{name: "a specification on main requiring a pre-release of the harness's head", dirs: changed(),
 			change:  replace("relay-claim/go.mod", "conformance v0.2.0", "conformance v0.2.0-dev.1"),
-			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.2.0-dev.1", a pre-release, and the head of conformance/CHANGELOG.md is v0.2.0: only a program trunk's specification requires a pre-release of the harness`}},
+			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.2.0-dev.1", a pre-release, and the head of conformance/CHANGELOG.md is v0.2.0: only on a pre-release branch does a specification require a pre-release of the harness`}},
 
-		{name: "a patch on main below a program trunk's pre-release passes", dirs: changed("v0.3.0", "v0.4.0-dev.1")},
+		{name: "a patch on main below a pre-release branch's pre-release passes", dirs: changed("v0.3.0", "v0.4.0-dev.1")},
 		{name: "a patch on main below its newest release", dirs: changed("v0.3.0", "v0.4.0", "v0.4.0-dev.1"),
 			wantErr: []string{"names v0.3.1 at its head, and relay-claim/v0.4.0 is already tagged"}},
 
-		// A program trunk's change: each changed directory's head is the
-		// next minor after its newest release, as wf tag-next proposes, and
+		// A pre-release branch's change: each changed directory's head is the
+		// next minor after its newest release, and
 		// a specification requires the pre-release of the harness's head
 		// that the tree's harness is. In changed(), the harness changes and
 		// its head, v0.2.0, has no tag, so that is v0.2.0-dev.1.
-		{name: "a program trunk's change at the next minors", program: true, dirs: changed("v0.2.0", "v0.2.3", "v0.3.0-dev.4"),
+		{name: "a pre-release branch's change at the next minors", program: true, dirs: changed("v0.2.0", "v0.2.3", "v0.3.0-dev.4"),
 			change: atHarnessDev(1)},
-		{name: "a program trunk's change to directories with no release", program: true,
+		{name: "a pre-release branch's change to directories with no release", program: true,
 			change: func(fsys fstest.MapFS) {
 				replace("relay-claim/CHANGELOG.md", "## v0.3.1", "## v0.1.0")(fsys)
 				replace("conformance/CHANGELOG.md", "## v0.2.0\n\n## v0.1.0", "## v0.1.0")(fsys)
 				replace("relay-claim/go.mod", "conformance v0.2.0", "conformance v0.1.0-dev.2")(fsys)
 			},
 			dirs: []DirRelease{{Dir: Harness, Changed: true, Tags: []string{"v0.1.0-dev.1"}}, {Dir: "relay-claim", Changed: true}}},
-		{name: "a program trunk's specification requiring the harness's next -dev tag", program: true,
+		{name: "a pre-release branch's specification requiring the harness's next -dev tag", program: true,
 			dirs:   []DirRelease{{Dir: Harness, Changed: true, Tags: []string{"v0.1.0", "v0.2.0-dev.1", "v0.2.0-dev.2", "v0.2.0-rc.1"}}, {Dir: "relay-claim", Changed: true, Tags: []string{"v0.2.0"}}},
 			change: atHarnessDev(3)},
-		{name: "a program trunk's specification guessing the harness's next -dev tag wrong", program: true,
+		{name: "a pre-release branch's specification guessing the harness's next -dev tag wrong", program: true,
 			dirs:    []DirRelease{{Dir: Harness, Changed: true, Tags: []string{"v0.1.0", "v0.2.0-dev.1", "v0.2.0-dev.2"}}, {Dir: "relay-claim", Changed: true, Tags: []string{"v0.2.0"}}},
 			change:  atHarnessDev(2),
-			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.2.0-dev.2", and the head of conformance/CHANGELOG.md is v0.2.0: a program trunk's specification requires v0.2.0-dev.3, the -dev tag wf tag-next pushes for the harness this change touches`}},
-		{name: "a program trunk's specification requiring the harness's newest pre-release", program: true,
+			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.2.0-dev.2", and the head of conformance/CHANGELOG.md is v0.2.0: on a pre-release branch a specification requires v0.2.0-dev.3, the next -dev tag of the harness, which this change touches`}},
+		{name: "a pre-release branch's specification requiring the harness's newest pre-release", program: true,
 			dirs: []DirRelease{{Dir: Harness, Tags: []string{"v0.1.0", "v0.2.0-dev.4", "v0.2.0-rc.3"}}, {Dir: "relay-claim", Changed: true, Tags: []string{"v0.2.0"}}},
 			change: func(fsys fstest.MapFS) {
 				atMinor(fsys)
 				replace("relay-claim/go.mod", "conformance v0.2.0", "conformance v0.2.0-rc.3")(fsys)
 			}},
-		{name: "a program trunk's specification requiring a stale pre-release of the harness", program: true,
+		{name: "a pre-release branch's specification requiring a stale pre-release of the harness", program: true,
 			dirs:    []DirRelease{{Dir: Harness, Tags: []string{"v0.1.0", "v0.2.0-dev.1", "v0.2.0-dev.3"}}, {Dir: "relay-claim", Changed: true, Tags: []string{"v0.2.0"}}},
 			change:  atHarnessDev(1),
-			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.2.0-dev.1", and the head of conformance/CHANGELOG.md is v0.2.0: a program trunk's specification requires v0.2.0-dev.3, the harness's newest pre-release of its head`}},
-		{name: "a program trunk's specification requiring the harness's unreleased head", program: true, dirs: changed("v0.2.0"),
+			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.2.0-dev.1", and the head of conformance/CHANGELOG.md is v0.2.0: on a pre-release branch a specification requires v0.2.0-dev.3, the harness's newest pre-release of its head`}},
+		{name: "a pre-release branch's specification requiring the harness's unreleased head", program: true, dirs: changed("v0.2.0"),
 			change:  atMinor,
-			wantErr: []string{"relay-claim/go.mod: requires the harness at v0.2.0, the head of conformance/CHANGELOG.md, which has no release tag: a program trunk's specification requires v0.2.0-dev.1"}},
-		{name: "a program trunk's specification when the harness's head has no tag", program: true,
+			wantErr: []string{"relay-claim/go.mod: requires the harness at v0.2.0, the head of conformance/CHANGELOG.md, which has no release tag: on a pre-release branch a specification requires v0.2.0-dev.1"}},
+		{name: "a pre-release branch's specification when the harness's head has no tag", program: true,
 			dirs:    []DirRelease{{Dir: Harness, Tags: []string{"v0.1.0"}}, {Dir: "relay-claim", Changed: true, Tags: []string{"v0.2.0"}}},
 			change:  atHarnessDev(1),
 			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.2.0-dev.1", and the head of conformance/CHANGELOG.md, v0.2.0, is neither released nor tagged as a pre-release`}},
-		{name: "a program trunk's specification requiring the harness's released head", program: true,
+		{name: "a pre-release branch's specification requiring the harness's released head", program: true,
 			dirs:   []DirRelease{{Dir: Harness, Tags: []string{"v0.2.0", "v0.2.0-dev.1"}}, {Dir: "relay-claim", Changed: true, Tags: []string{"v0.2.0"}}},
 			change: atMinor},
-		{name: "a program trunk's specification requiring a pre-release of the harness's released head", program: true,
+		{name: "a pre-release branch's specification requiring a pre-release of the harness's released head", program: true,
 			dirs:    []DirRelease{{Dir: Harness, Tags: []string{"v0.2.0", "v0.2.0-dev.1"}}, {Dir: "relay-claim", Changed: true, Tags: []string{"v0.2.0"}}},
 			change:  atHarnessDev(1),
-			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.2.0-dev.1", and the head of conformance/CHANGELOG.md is v0.2.0, which is released: a program trunk's specification requires it`}},
-		{name: "a program trunk's specification requiring a pre-release of another harness version", program: true, dirs: changed("v0.2.0"),
+			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.2.0-dev.1", and the head of conformance/CHANGELOG.md is v0.2.0, which is released: on a pre-release branch a specification requires it`}},
+		{name: "a pre-release branch's specification requiring a pre-release of another harness version", program: true, dirs: changed("v0.2.0"),
 			change: func(fsys fstest.MapFS) {
 				atMinor(fsys)
 				replace("relay-claim/go.mod", "conformance v0.2.0", "conformance v0.1.0-dev.1")(fsys)
 			},
-			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.1.0-dev.1", and the head of conformance/CHANGELOG.md is v0.2.0: a program trunk's specification requires v0.2.0-dev.1`}},
-		{name: "a program trunk's change heading a patch", program: true, dirs: changed("v0.3.0"),
-			wantErr: []string{"relay-claim/CHANGELOG.md: names v0.3.1 at its head, and a program trunk's change to relay-claim heads it with v0.4.0, the next minor after its newest release"}},
-		{name: "a program trunk's change skipping a minor", program: true,
+			wantErr: []string{`relay-claim/go.mod: requires the harness at "v0.1.0-dev.1", and the head of conformance/CHANGELOG.md is v0.2.0: on a pre-release branch a specification requires v0.2.0-dev.1`}},
+		{name: "a pre-release branch's change heading a patch", program: true, dirs: changed("v0.3.0"),
+			wantErr: []string{"relay-claim/CHANGELOG.md: names v0.3.1 at its head, and on a pre-release branch a change to relay-claim heads it with v0.4.0, the next minor after its newest release"}},
+		{name: "a pre-release branch's change skipping a minor", program: true,
 			dirs:    []DirRelease{{Dir: Harness, Changed: true, Tags: []string{"v0.0.9"}}},
-			wantErr: []string{"conformance/CHANGELOG.md: names v0.2.0 at its head, and a program trunk's change to conformance heads it with v0.1.0"}},
-		{name: "a program trunk's change that adds no version", program: true, dirs: changed("v0.3.1"),
+			wantErr: []string{"conformance/CHANGELOG.md: names v0.2.0 at its head, and on a pre-release branch a change to conformance heads it with v0.1.0"}},
+		{name: "a pre-release branch's change that adds no version", program: true, dirs: changed("v0.3.1"),
 			wantErr: []string{"relay-claim/CHANGELOG.md: names v0.3.1 at its head, and relay-claim/v0.3.1 is already tagged"}},
 	}
 	for _, tt := range tests {

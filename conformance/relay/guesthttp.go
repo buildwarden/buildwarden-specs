@@ -34,6 +34,12 @@ type response struct {
 	// close says that the connection is closed after the response: the
 	// request or the response said so, or the body ends at the close.
 	close bool
+	// aborted is an exchange cut off at the completion (GUEST-61): nothing
+	// is sent, and the connection is closed.
+	aborted bool
+	// done, when set, is called once the response has been sent, or cannot
+	// be: the exchange has ended.
+	done func()
 }
 
 // own is a response of the relay's own making, framed by its length.
@@ -142,7 +148,13 @@ func (g *Guest) serveHTTP(c net.Conn, sni string) {
 		}
 		_ = c.SetReadDeadline(time.Time{})
 		rp := g.route(req, sni)
-		if err := rp.write(bw, req.Method); err != nil {
+		if !rp.aborted {
+			err = rp.write(bw, req.Method)
+		}
+		if rp.done != nil {
+			rp.done()
+		}
+		if err != nil || rp.aborted {
 			return
 		}
 		// What is left of the request's body is read before the next
@@ -234,7 +246,7 @@ func (g *Guest) proxy(req *http.Request, sni string) response {
 	s := g.session
 	s.Activity()
 	if s.Completed() {
-		return refusalOf(req, http.StatusConflict, "the build has completed")
+		return completedRefusal(req)
 	}
 	if req.Method == http.MethodConnect {
 		// Not defined by relay-guest-api; this relay opens no tunnel.
@@ -292,7 +304,17 @@ func (g *Guest) proxy(req *http.Request, sni string) response {
 	if body != nil {
 		out.Body = io.NopCloser(bytes.NewReader(body))
 	}
-	ctx, cancel := context.WithTimeout(g.ctx, UpstreamTimeout)
+	o, err := s.open(recorded(req, schemeOf(sni)))
+	if errors.Is(err, ErrCompleted) {
+		return completedRefusal(req)
+	}
+	if err != nil {
+		s.relay.logf("recording %s %s: %v", req.Method, hostport, err)
+		return response{aborted: true}
+	}
+	ctx, uncut := s.untilCutOff(g.ctx)
+	defer uncut()
+	ctx, cancel := context.WithTimeout(ctx, UpstreamTimeout)
 	defer cancel()
 	rp, err := g.roundTrip(out.WithContext(ctx), req)
 	if err != nil {
@@ -300,10 +322,10 @@ func (g *Guest) proxy(req *http.Request, sni string) response {
 		rp = refusalOf(req, http.StatusBadGateway, "upstream unreachable")
 	}
 	x := Exchange{Request: recorded(req, schemeOf(sni)), Body: body, Status: rp.status, ResponseHeader: rp.head, ResponseBody: rp.body}
-	if _, err := s.Exchange(g.ctx, x); err != nil {
-		if errors.Is(err, ErrCompleted) {
-			return refusalOf(req, http.StatusConflict, "the build has completed")
-		}
+	rp.done = o.end
+	if _, err := s.exchanged(g.ctx, o, x); errors.Is(err, ErrCutOff) {
+		return response{aborted: true, done: o.end}
+	} else if err != nil {
 		s.relay.logf("recording %s %s: %v", req.Method, x.URL, err)
 	}
 	return rp

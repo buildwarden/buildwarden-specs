@@ -32,9 +32,15 @@ var ociClaim = netip.AddrPortFrom(netip.IPv4Unspecified(), sandbox.ClaimPort).St
 type sandboxRelay struct {
 	f  target.File
 	sb *sandbox.Sandbox
+	// options are further options of an oci relay's run command, before its
+	// image: none for a target file's, which has no key for them, and a
+	// shape's launcher's for a release's image (StartImage).
+	options []string
 }
 
-func newSandboxRelay(f target.File) (attach.Attachment, error) {
+// newSandboxRelay is the attachment of the relay f describes, whose oci run
+// command, when it has one, also takes options.
+func newSandboxRelay(f target.File, options ...string) (*sandboxRelay, error) {
 	if err := claimHeld(f); err != nil {
 		return nil, err
 	}
@@ -48,7 +54,7 @@ func newSandboxRelay(f target.File) (attach.Attachment, error) {
 			return nil, err
 		}
 	}
-	return &sandboxRelay{f: f, sb: sb}, nil
+	return &sandboxRelay{f: f, sb: sb, options: options}, nil
 }
 
 // runtimeRuns is an error, naming what is missing, unless the runtime an oci
@@ -79,7 +85,9 @@ func claimHeld(f target.File) error {
 	} else {
 		argv, env = f.Exec.Argv, f.Exec.Env
 	}
-	if _, err := target.ExpandArgv(argv, map[string]string{"token": "t"}); err != nil {
+	// Every other placeholder has a value, so that only a missing {claim}
+	// fails the expansion.
+	if _, err := target.ExpandArgv(argv, map[string]string{"token": "t", "build_if": "b"}); err != nil {
 		return nil
 	}
 	for _, val := range env {
@@ -123,7 +131,7 @@ func (a *sandboxRelay) Start(ctx context.Context, p attach.Params) (attach.Insta
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", a.f.Path, err)
 	}
-	in := &relayInstance{f: a.f, sb: sb, done: make(chan struct{})}
+	in := &relayInstance{f: a.f, sb: sb, options: a.options, done: make(chan struct{})}
 	if err := in.start(ctx, p); err != nil {
 		err = fmt.Errorf("%s: %w", a.f.Path, err)
 		if serr := in.Stop(); serr != nil {
@@ -140,6 +148,7 @@ func (a *sandboxRelay) Start(ctx context.Context, p attach.Params) (attach.Insta
 // relayInstance is one relay started in the sandbox.
 type relayInstance struct {
 	f        target.File
+	options  []string
 	sb       *sandbox.Instance
 	endpoint attach.Endpoint
 	cmd      *exec.Cmd
@@ -147,6 +156,10 @@ type relayInstance struct {
 	log      logBuffer
 	// phases is an oci start's, recorded as it reaches each.
 	phases ociPhases
+	// stopOnce makes Stop idempotent: a case may stop an instance it
+	// started before the runner stops every instance at the case's end.
+	stopOnce sync.Once
+	stopErr  error
 
 	mu   sync.Mutex
 	exit string
@@ -170,7 +183,7 @@ func (in *relayInstance) start(ctx context.Context, p attach.Params) error {
 }
 
 func (in *relayInstance) startExec(ctx context.Context) error {
-	v := map[string]string{"claim": in.endpoint.Address, "token": in.endpoint.Token}
+	v := map[string]string{"claim": in.endpoint.Address, "token": in.endpoint.Token, "build_if": in.buildIf()}
 	argv, env, err := execCommand(in.f, v)
 	if err != nil {
 		return err
@@ -190,6 +203,16 @@ func (in *relayInstance) startExec(ctx context.Context) error {
 	return in.sb.WaitListening(ctx, in.cmd.Process.Pid, in.done)
 }
 
+// buildIf is the {build_if} of a start: the name of the relay's end of an
+// "ip" build link, which the sandbox reserves with the instance and creates
+// before the relay is claimed; a frames link has none.
+func (in *relayInstance) buildIf() string {
+	if in.f.Relay.Link != "ip" {
+		return ""
+	}
+	return in.sb.Names().Build
+}
+
 // execCommand is an exec relay's command line and environment for a start
 // whose placeholders have the values v.
 func execCommand(f target.File, v map[string]string) (argv, env []string, err error) {
@@ -199,23 +222,19 @@ func execCommand(f target.File, v map[string]string) (argv, env []string, err er
 	if env, err = target.ExpandEnv(f.Exec.Env, v); err != nil {
 		return nil, nil, fmt.Errorf("exec.env: %w", err)
 	}
-	for _, n := range f.Exec.PassEnv {
-		if val, ok := os.LookupEnv(n); ok {
-			env = append(env, n+"="+val)
-		}
-	}
-	return argv, env, nil
+	return argv, passEnv(env, f.Exec.PassEnv), nil
 }
 
 // ociRun is the runtime's command line that runs an oci relay: in the
 // foreground, so that its output is the relay's log; removed when it ends;
 // with no network of the runtime's, since the sandbox gives it its links; with
 // the image the runtime has, never one it pulls; with the sandbox's resolver
-// configuration as its /etc/resolv.conf; and with each variable of env by
-// name, its value in the runtime's own environment.
-func ociRun(o *target.OCI, name, resolvConf string, env, args []string) []string {
+// configuration as its /etc/resolv.conf; with options; and with each variable
+// of env by name, its value in the runtime's own environment.
+func ociRun(o *target.OCI, name, resolvConf string, env, args, options []string) []string {
 	out := []string{"run", "--rm", "--name", name, "--network", "none", "--pull", "never",
 		"--volume", resolvConf + ":/etc/resolv.conf:ro"}
+	out = append(out, options...)
 	for _, e := range env {
 		n, _, _ := strings.Cut(e, "=")
 		out = append(out, "--env", n)
@@ -249,7 +268,7 @@ func removeContainer(rt, name string) error {
 
 func (in *relayInstance) startOCI(ctx context.Context) error {
 	o := in.f.OCI
-	v := map[string]string{"claim": ociClaim, "token": in.endpoint.Token}
+	v := map[string]string{"claim": ociClaim, "token": in.endpoint.Token, "build_if": in.buildIf()}
 	args, err := target.ExpandArgv(o.Args, v)
 	if err != nil {
 		return fmt.Errorf("oci.args: %w", err)
@@ -263,7 +282,7 @@ func (in *relayInstance) startOCI(ctx context.Context) error {
 		return fmt.Errorf("oci.runtime %q: %w", o.Runtime, err)
 	}
 	name := in.sb.Names().Container
-	in.cmd = exec.Command(rt, ociRun(o, name, in.sb.ResolvConf(), env, args)...)
+	in.cmd = exec.Command(rt, ociRun(o, name, in.sb.ResolvConf(), env, args, in.options)...)
 	in.cmd.Env = append(os.Environ(), env...)
 	in.cmd.Stdout, in.cmd.Stderr = &in.log, &in.log
 	in.phases.run = time.Now()
@@ -400,8 +419,14 @@ func (in *relayInstance) ReadBack(context.Context) (string, error) {
 // An exec relay is interrupted, and killed if it has not exited within
 // StopGrace; an oci relay's container is removed by its runtime (one the
 // runtime is already removing is left to it), and the runtime's process
-// killed if it has not exited within StopGrace after.
+// killed if it has not exited within StopGrace after. A second Stop does
+// nothing more and returns the first's result.
 func (in *relayInstance) Stop() error {
+	in.stopOnce.Do(func() { in.stopErr = in.stop() })
+	return in.stopErr
+}
+
+func (in *relayInstance) stop() error {
 	var errs []error
 	if in.cmd != nil {
 		select {

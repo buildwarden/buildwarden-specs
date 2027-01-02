@@ -71,8 +71,11 @@ func defaultWorld() upstream.World {
 
 // startRelay starts a fresh instance (every case here claims one, and so
 // ends it) and the default world on the attachment's upstream.
-func startRelay(t *runner.T) *relayRun {
-	up, err := upstream.Start(t.Context(), t.Network(attach.Upstream), defaultWorld())
+func startRelay(t *runner.T) *relayRun { return startRelayIn(t, defaultWorld()) }
+
+// startRelayIn is startRelay with an upstream world of the case's own.
+func startRelayIn(t *runner.T, w upstream.World) *relayRun {
+	up, err := upstream.Start(t.Context(), t.Network(attach.Upstream), w)
 	if err != nil {
 		t.Fatalf("the harness's upstream: %v", err)
 	}
@@ -93,10 +96,14 @@ func (r *relayRun) listed() []string {
 // it, the target's build_link when it declares one, and the first two
 // resolvers as upstream_dns; it fails the case unless the relay answers 200
 // with an identity.
-func (r *relayRun) claim() {
+func (r *relayRun) claim() { r.claimAllowing() }
+
+// claimAllowing is claim with allow as the claim's upstream_allow, which is
+// left out where there is none.
+func (r *relayRun) claimAllowing(allow ...string) {
 	t := r.t
 	r.coll = collector.New(collector.Form{}, nil)
-	cfg := claimant.Config{UpstreamDNS: r.listed()}
+	cfg := claimant.Config{UpstreamDNS: r.listed(), UpstreamAllow: allow, UpstreamCACerts: []string{string(r.up.CA.PEM())}}
 	if l := r.d.BuildLink; l != nil {
 		cfg.BuildLink = &claimant.BuildLink{Prefix: l.Prefix, Relay: l.Relay, Guest: l.Guest}
 	}
@@ -216,12 +223,35 @@ func onFrames(d target.Declared) string {
 	return "the relay's build link is a kernel interface, not a frame link"
 }
 
-// onInterface is the Applies of a case for a kernel interface only.
+// readsFrames is the Applies of a case for a relay that reads its frame
+// link itself. One that declares kernel_interface does not: its kernel reads
+// the frames, as on a kernel interface.
+func readsFrames(d target.Declared) string {
+	if reason := onFrames(d); reason != "" {
+		return reason
+	}
+	if d.KernelInterface {
+		return "the relay serves an interface of its own kernel, which reads the frame link's frames in its place (relay.kernel_interface)"
+	}
+	return ""
+}
+
+// servesInterface reports whether the relay serves a kernel interface: its
+// build link is one, or it declares kernel_interface, an interface of its own
+// kernel behind a frame link. The link alone says only how the harness
+// reaches the relay, not which of the two the document's requirements hold it
+// to.
+func servesInterface(d target.Declared) bool {
+	return d.Link == buildenv.IP || d.KernelInterface
+}
+
+// onInterface is the Applies of a case for a relay on a kernel interface
+// only.
 func onInterface(d target.Declared) string {
-	if d.Link == buildenv.IP {
+	if servesInterface(d) {
 		return ""
 	}
-	return "the relay's build link is a frame link, not a kernel interface"
+	return "the relay reads its frame link itself, and serves no kernel interface"
 }
 
 // proxied sends GET / with host in Host, and Connection: close, to the
@@ -230,7 +260,12 @@ func onInterface(d target.Declared) string {
 // because the reply may be one whose body ends at the connection's close
 // (GUEST-46, GUEST-47).
 func proxied(ctx context.Context, env *buildenv.Env, host string) (*http.Response, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, within)
+	return proxiedWithin(ctx, env, host, within)
+}
+
+// proxiedWithin is proxied with a bound of the case's own.
+func proxiedWithin(ctx context.Context, env *buildenv.Env, host string, bound time.Duration) (*http.Response, []byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	c, err := env.Network().Dial(ctx, "tcp", netip.AddrPortFrom(env.Relay(), 80).String())
 	if err != nil {

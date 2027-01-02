@@ -87,10 +87,9 @@ func claimRelay(t *runner.T, form collector.Form, fault collector.Fault, overrid
 	}
 	t.Cleanup(func() { _ = up.Close() })
 	b := &build{t: t, c: collector.New(form, fault)}
-	no := false
 	cfg := claimant.Config{
 		CollectorToken: form.Token,
-		UpstreamDNS:    up.DNS(), UpstreamCACerts: []string{string(up.CA.PEM())}, UpstreamSystemCA: &no,
+		UpstreamDNS:    up.DNS(), UpstreamCACerts: []string{string(up.CA.PEM())},
 	}
 	if d.BuildLink != nil {
 		cfg.BuildLink = &claimant.BuildLink{Prefix: d.BuildLink.Prefix, Relay: d.BuildLink.Relay, Guest: d.BuildLink.Guest}

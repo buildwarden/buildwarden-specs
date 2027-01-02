@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -397,10 +398,13 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 
 	b64 := func(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 	env := `"environment":{"payload":"` + b64(envPayload) + `","metadata":"oA=="}`
-	tu := `"collector_url":"http://collector.tunnel"`
+	pemCA := `["` + strings.ReplaceAll(string(testCA(t)), "\n", `\n`) + `"]`
+	tc := `"collector_url":"http://collector.tunnel"`
+	tu := tc + `,"upstream_ca_certs":` + pemCA
 	link := func(prefix, relay, guest string) string {
 		return `{` + tu + `,"upstream_dns":["192.0.2.53"],"build_link":{"prefix":"` + prefix + `","relay":"` + relay + `","guest":"` + guest + `"}}`
 	}
+	allowList := func(list string) string { return `{` + tu + `,"upstream_allow":` + list + `}` }
 	dnsList := func(list string) string { return `{` + tu + `,"upstream_dns":` + list + `}` }
 	big := `{` + tu + `,"upstream_dns":["192.0.2.53"],"collector_token":"` + strings.Repeat("x", MaxClaim) + `"}`
 	cases := []struct{ body, want string }{
@@ -413,17 +417,31 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 		{`{` + tu + `}{}`, "invalid claim: "},
 		{`{` + tu + `} x`, "invalid claim: "},
 		{`{"collector_url":1}`, "invalid claim: "},
-		{`{` + tu + `,"upstream_system_ca":"no"}`, "invalid claim: "},
-		{`{` + tu + `,"upstream_ca_certs":[1]}`, "invalid claim: "},
-		{`{` + tu + `,"upstream_ca_certs":[null]}`, "invalid claim: "},
-		{`{` + tu + `,"upstream_ca_certs":["no certificate"]}`, "invalid claim: "},
+		{`{` + tu + `,"upstream_system_ca":false}`, `invalid claim: unknown field "upstream_system_ca"`},
+		{`{` + tc + `,"upstream_dns":["192.0.2.53"]}`, "invalid claim: upstream_ca_certs is required"},
+		{`{` + tc + `,"upstream_ca_certs":[]}`, "invalid claim: upstream_ca_certs: the list is empty"},
+		{`{` + tc + `,"upstream_ca_certs":"x"}`, "invalid claim: upstream_ca_certs is not an array of strings"},
+		{`{` + tc + `,"upstream_ca_certs":[1]}`, "invalid claim: "},
+		{`{` + tc + `,"upstream_ca_certs":[null]}`, "invalid claim: "},
+		{`{` + tc + `,"upstream_ca_certs":["no certificate"]}`, "invalid claim: upstream_ca_certs[0] holds no PEM certificate"},
+		{`{` + tu + `,"environment":null}`, `invalid claim: the member "environment" is null`},
+		{`{` + tu + `,"build_timeout_seconds":0}`, "invalid claim: build_timeout_seconds is not a positive integer"},
+		{`{` + tu + `,"build_timeout_seconds":-5}`, "invalid claim: build_timeout_seconds is not a positive integer"},
+		{`{` + tu + `,"build_timeout_seconds":1.5}`, "invalid claim: build_timeout_seconds is not a positive integer"},
+		{`{` + tu + `,"build_timeout_seconds":"60"}`, "invalid claim: build_timeout_seconds is not a positive integer"},
+		{`{` + tu + `,"build_timeout_seconds":99999999999999999999}`, "invalid claim: build_timeout_seconds 99999999999999999999 is larger"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":-2}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":1.5}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":"30"}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":true}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
+		{`{` + tu + `,"trailing_download_timeout_seconds":9223372036854775808}`, "invalid claim: trailing_download_timeout_seconds is not -1, 0 or a positive integer"},
 		{`{` + tu + `,"environment":"x"}`, "invalid claim: "},
 		{`{` + tu + `,"environment":{"payload":"e30","metadata":"oA=="}}`, "invalid claim: "},
 		{`{` + tu + `,"environment":{"payload":"e3\n0=","metadata":"oA=="}}`, "invalid claim: "},
 		{`{` + tu + `,"environment":{"payload":"e30=","metadata":"oA==","extra":1}}`, `invalid claim: environment: unknown field "extra"`},
 		{`{` + tu + `,"build_link":1}`, "invalid claim: "},
-		{`{"collector_url":""}`, "invalid claim: collector_url is required"},
-		{`{"collector_token":"x"}`, "invalid claim: collector_url is required"},
+		{`{"collector_url":"","upstream_ca_certs":null}`, "invalid claim: collector_url is required"},
+		{`{"collector_token":"x","upstream_ca_certs":null}`, "invalid claim: collector_url is required"},
 		{`{` + tu + `,"capture_mode":"everything"}`, "invalid claim: "},
 		{link("2001:db8::/64", "2001:db8::1", "2001:db8::2"), "invalid claim: build_link: "},
 		{link("192.0.2.1/30", "192.0.2.1", "192.0.2.2"), "invalid claim: build_link: "},
@@ -447,6 +465,19 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 		{dnsList(`["255.255.255.255"]`), "invalid claim: upstream_dns: "},
 		{dnsList(`"192.0.2.53"`), "invalid claim: "},
 		{`{` + tu + `,"upstream_dns":["192.0.2.2"],"build_link":{"prefix":"192.0.2.0/30","relay":"192.0.2.1","guest":"192.0.2.2"}}`, "invalid claim: upstream_dns: "},
+		{allowList(`[]`), "invalid claim: upstream_allow: the list is empty"},
+		{allowList(`"10.20.0.80"`), "invalid claim: upstream_allow: not an array"},
+		{allowList(`["mirror.example"]`), "invalid claim: upstream_allow: \"mirror.example\" is not an IPv4 address"},
+		{allowList(`["10.20.0.80:80"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["fd00::1"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["10.20.0.1/24"]`), "invalid claim: upstream_allow: \"10.20.0.1/24\" is not its own network"},
+		{allowList(`["10.0.0.0/7"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["0.0.0.0/0"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["127.0.0.1"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["100.100.100.0/24"]`), "invalid claim: upstream_allow: "},
+		{allowList(`["10.20.0.80","203.0.113.1"]`), "invalid claim: upstream_allow: \"203.0.113.1\""},
+		{`{` + tu + `,"upstream_allow":["10.9.0.2"],"build_link":{"prefix":"10.9.0.0/30","relay":"10.9.0.1","guest":"10.9.0.2"}}`, "invalid claim: upstream_allow: \"10.9.0.2\" is inside the build link"},
+		{`{` + tu + `,"upstream_allow":["10.9.0.0/30"],"build_link":{"prefix":"10.9.0.0/30","relay":"10.9.0.1","guest":"10.9.0.2"}}`, "invalid claim: upstream_allow: "},
 		// The resolver configuration names only 127.0.0.1 and the relay's
 		// own address (CLAIM-32).
 		{`{` + tu + `}`, "claim refused: upstream_dns is absent"},
@@ -472,13 +503,13 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 	default:
 	}
 	// Still claimable, on the tunnel that was open (CLAIM-16, CLAIM-48).
-	rep, err = fx.cl.ClaimBody(c, []byte(`{`+tu+`,"upstream_dns":["192.0.2.53"],`+env+`,"capture_mode":"","upstream_ca_certs":["`+strings.ReplaceAll(string(testCA(t)), "\n", `\n`)+`"],"upstream_system_ca":false}`))
+	rep, err = fx.cl.ClaimBody(c, []byte(`{`+tu+`,"upstream_dns":["192.0.2.53"],`+env+`,"capture_mode":""}`))
 	expect(t, rep, err, 200, "{")
 	s, err := fx.r.Session(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cl := s.Claim(); cl.CaptureMode != CaptureNone || cl.SystemRoots || len(cl.Roots) != 1 {
+	if cl := s.Claim(); cl.CaptureMode != CaptureNone || cl.NoUpstreamTLS || len(cl.Roots) != 1 {
 		t.Errorf("the claim was read as %+v", cl)
 	}
 	// The endpoint no longer accepts connections (CLAIM-47).
@@ -490,9 +521,21 @@ func TestRefusedClaimsLeaveTheRelayClaimable(t *testing.T) {
 	}
 }
 
+func TestCALifetime(t *testing.T) {
+	for _, tc := range []struct{ timeout, want time.Duration }{
+		{0, 25 * time.Hour},
+		{2 * time.Hour, 25 * time.Hour},
+		{48 * time.Hour, 49 * time.Hour},
+	} {
+		if got := CALifetime(tc.timeout); got != tc.want {
+			t.Errorf("CALifetime(%v) = %v, want %v", tc.timeout, got, tc.want)
+		}
+	}
+}
+
 func testCA(t *testing.T) []byte {
 	t.Helper()
-	ca, err := newCA()
+	ca, err := newCA(CALifetime(0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,8 +601,11 @@ func TestClaimBeingProcessed(t *testing.T) {
 	_ = conn.Close()
 	expect(t, probe(400), nil, 400, "invalid claim: collector_url is required")
 	opened(t, fx, collector.New(collector.Form{}, nil))
-	rep, err = fx.cl.ClaimBody(c, []byte(`{"collector_url":"http://collector.tunnel","upstream_dns":["192.0.2.53"]}`))
+	rep, err = fx.cl.ClaimBody(c, []byte(`{"collector_url":"http://collector.tunnel","upstream_ca_certs":null,"upstream_dns":["192.0.2.53"]}`))
 	expect(t, rep, err, 200, "{")
+	if s, err := fx.r.Session(c); err != nil || !s.Claim().NoUpstreamTLS {
+		t.Errorf("a claim with upstream_ca_certs null: %v", err)
+	}
 }
 
 // TestFailedStartsSpendTheRelay: an environment that cannot be used, a
@@ -593,7 +639,9 @@ func TestFailedStartsSpendTheRelay(t *testing.T) {
 		}},
 		"an unreachable collector": {cfg: claimant.Config{CollectorURL: "http://" + collectorAddr.String()}},
 		"a collector_url of ftp":   {cfg: claimant.Config{CollectorURL: "ftp://collector.example/"}},
-		"an unresolvable name":     {cfg: claimant.Config{CollectorURL: "http://collector.example"}},
+		// The relay has no roots for a collector (CLAIM-23, CLAIM-50).
+		"an https collector_url": {cfg: claimant.Config{CollectorURL: "https://" + collectorAddr.String()}},
+		"an unresolvable name":   {cfg: claimant.Config{CollectorURL: "http://collector.example"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -776,7 +824,8 @@ func (b *blocking) Read(p []byte) (int, error) {
 
 // TestCompleteWaitsForOutputs: an artifact still streaming when the build
 // completes is answered before the completion is sent, and a refused one
-// leaves no open channel.
+// leaves no open channel. The claim has the relay wait for it (CLAIM-57):
+// without the field it is cut off, as TestCompleteCutsOff checks.
 func TestCompleteWaitsForOutputs(t *testing.T) {
 	t.Parallel()
 	fx := newRelay(t, Config{})
@@ -786,7 +835,7 @@ func TestCompleteWaitsForOutputs(t *testing.T) {
 		}
 		return 0
 	})
-	tun, rep, err := fx.cl.Session(ctx(t), coll, claimant.Config{UpstreamDNS: upDNS()})
+	tun, rep, err := fx.cl.Session(ctx(t), coll, claimant.Config{UpstreamDNS: upDNS(), TrailingDownloadTimeout: -1})
 	expect(t, rep, err, 200, "{")
 	defer tun.Close()
 	s, err := fx.r.Session(ctx(t))
@@ -847,6 +896,124 @@ func TestCompleteWaitsForOutputs(t *testing.T) {
 	}
 	if got := coll.Artifacts(); string(got["slow"]) != "slow" || len(got) != 1 {
 		t.Errorf("artifacts %v", got)
+	}
+}
+
+// TestCompleteCutsOff: an artifact still streaming when the wait at the
+// completion is over, which is at once without the claim's field, is cut
+// off. The completion does not wait for it, and the ledger holds its open
+// record and no close (GUEST-61). While the relay waits, no new exchange is
+// opened.
+func TestCompleteCutsOff(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []int64{0, 1} {
+		t.Run(fmt.Sprintf("a wait of %d s", limit), func(t *testing.T) {
+			t.Parallel()
+			fx := newRelay(t, Config{})
+			coll := collector.New(collector.Form{ServesAfterCompletion: true}, nil)
+			tun, rep, err := fx.cl.Session(ctx(t), coll, claimant.Config{UpstreamDNS: upDNS(), TrailingDownloadTimeout: limit})
+			expect(t, rep, err, 200, "{")
+			defer tun.Close()
+			s, err := fx.r.Session(ctx(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := ctx(t)
+			body := &blocking{release: make(chan struct{}), r: strings.NewReader("slow")}
+			defer close(body.release)
+			streamed := make(chan error, 1)
+			go func() {
+				_, _, err := s.Artifact(c, artReq, "slow", body)
+				streamed <- err
+			}()
+			for index(coll.Requests(), "/v1/artifacts/slow") < 0 {
+				time.Sleep(10 * time.Millisecond)
+			}
+			began := time.Now()
+			completed := make(chan error, 1)
+			go func() {
+				_, err := s.Complete(c, Completion{})
+				completed <- err
+			}()
+			for !s.Completed() {
+				time.Sleep(time.Millisecond)
+			}
+			if _, err := s.Exchange(c, Exchange{Request: getReq, Status: 200, ResponseHeader: respHeader}); !errors.Is(err, ErrCompleted) {
+				t.Errorf("an exchange after the completion: %v, want ErrCompleted", err)
+			}
+			if err := <-streamed; !errors.Is(err, ErrCutOff) {
+				t.Errorf("the artifact in progress: %v, want ErrCutOff", err)
+			}
+			if err := <-completed; err != nil {
+				t.Fatal(err)
+			}
+			if d := time.Since(began); d < time.Duration(limit)*time.Second {
+				t.Errorf("the relay waited %s, less than its %d s", d, limit)
+			}
+			data, _, _ := coll.Ledger()
+			l, err := ledger.Verify(data, s.PublicKey())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(l.Unclosed) != 1 || len(coll.Artifacts()) != 0 {
+				t.Errorf("channels %v left open and %d artifacts stored, want the artifact's channel alone and none", l.Unclosed, len(coll.Artifacts()))
+			}
+		})
+	}
+}
+
+// TestALaterCompleteWaitsForTheFirst: a completion made while the first one
+// waits for an exchange in progress neither returns nor reaches the collector
+// before the first: the collector would take it as the build's result, with
+// the ledger still open (COLLIN-24, COLLIN-35; GUEST-61).
+func TestALaterCompleteWaitsForTheFirst(t *testing.T) {
+	t.Parallel()
+	fx := newRelay(t, Config{})
+	coll := collector.New(collector.Form{ServesAfterCompletion: true}, nil)
+	tun, rep, err := fx.cl.Session(ctx(t), coll, claimant.Config{UpstreamDNS: upDNS(), TrailingDownloadTimeout: -1})
+	expect(t, rep, err, 200, "{")
+	defer tun.Close()
+	s, err := fx.r.Session(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ctx(t)
+	body := &blocking{release: make(chan struct{}), r: strings.NewReader("slow")}
+	release := sync.OnceFunc(func() { close(body.release) })
+	defer release()
+	streamed := make(chan error, 1)
+	go func() {
+		_, _, err := s.Artifact(c, artReq, "slow", body)
+		streamed <- err
+	}()
+	for index(coll.Requests(), "/v1/artifacts/slow") < 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	first, later := make(chan error, 1), make(chan error, 1)
+	complete := func(code int64, done chan<- error) {
+		_, err := s.Complete(c, Completion{ExitCode: code})
+		done <- err
+	}
+	go complete(3, first)
+	for !s.Completed() {
+		time.Sleep(time.Millisecond)
+	}
+	go complete(0, later)
+	time.Sleep(300 * time.Millisecond)
+	if len(later) != 0 {
+		t.Error("a later completion returned while the first one waited")
+	}
+	if index(coll.Requests(), "/v1/complete") >= 0 {
+		t.Error("the collector received a completion while the first one waited")
+	}
+	release()
+	for what, done := range map[string]chan error{"the artifact": streamed, "the first completion": first, "the later one": later} {
+		if err := <-done; err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if got, ok := coll.Completion(); !ok || got.ExitCode != 3 {
+		t.Errorf("the collector has the completion %+v (%t), want the first one's exit code 3", got, ok)
 	}
 }
 

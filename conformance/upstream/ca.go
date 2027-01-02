@@ -35,7 +35,11 @@ const (
 )
 
 // NewCA makes an authority with a fresh ECDSA P-256 key.
-func NewCA() (*CA, error) {
+func NewCA() (*CA, error) { return NewNamedCA("BuildWarden conformance origin CA") }
+
+// NewNamedCA is NewCA with the name of the authority's subject, for a test
+// that tells two apart by it.
+func NewNamedCA(name string) (*CA, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("upstream: the origin CA's key: %w", err)
@@ -47,7 +51,7 @@ func NewCA() (*CA, error) {
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "BuildWarden conformance origin CA"},
+		Subject:               pkix.Name{CommonName: name},
 		NotBefore:             now.Add(-notBefore),
 		NotAfter:              now.Add(lifetime),
 		IsCA:                  true,

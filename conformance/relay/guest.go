@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -58,13 +59,10 @@ const (
 	UpstreamTimeout = 60 * time.Second
 )
 
-// DefaultSegment is a host-mode relay's segment for a claim that carries no
-// build_link (CLAIM-39): the Go relay's default -subnet.
-var DefaultSegment = BuildLink{
-	Prefix: netip.MustParsePrefix("10.100.0.0/30"),
-	Relay:  netip.MustParseAddr("10.100.0.1"),
-	Guest:  netip.MustParseAddr("10.100.0.2"),
-}
+// UpstreamGroups are the key exchange groups the relay's upstream TLS offers,
+// in order: the hybrid post-quantum group first, with its key share in the
+// first ClientHello (relay-guest-api GUEST-43).
+var UpstreamGroups = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}
 
 // RelayMAC is the relay's Ethernet address on a frame link.
 var RelayMAC = net.HardwareAddr{0x02, 0x42, 0x57, 0x52, 0x00, 0x01}
@@ -79,8 +77,9 @@ type GuestConfig struct {
 	// it once it has been claimed and closes it when it ends; until then
 	// its owner closes it.
 	Frames net.Conn
-	// Segment is a host-mode relay's segment for a claim without a
-	// build_link; nil is DefaultSegment.
+	// Segment is the segment a host-mode relay was started with, on which
+	// it builds its link for a claim without a build_link; nil is a relay
+	// started without one, which refuses such a claim (CLAIM-39).
 	Segment *BuildLink
 	// Net is the build link of a vm-mode or container-mode relay: where it
 	// binds its ports, at its own address.
@@ -134,10 +133,6 @@ func NewGuest(cfg GuestConfig) (*Guest, error) {
 	default:
 		return nil, fmt.Errorf("relay: mode %q is none of %s, %s and %s", cfg.Mode, ModeHost, ModeVM, ModeContainer)
 	}
-	if cfg.Segment == nil {
-		seg := DefaultSegment
-		cfg.Segment = &seg
-	}
 	return &Guest{cfg: cfg, conns: map[net.Conn]bool{}}, nil
 }
 
@@ -169,6 +164,9 @@ func (g *Guest) Configure(_ context.Context, c *Claim) error {
 		if link == nil {
 			link = g.cfg.Segment
 		}
+		if link == nil {
+			return Refused("build_link: the claim has none and the relay was started without a segment")
+		}
 		g.link, g.guest = netip.PrefixFrom(link.Relay, link.Prefix.Bits()), link.Guest
 	case ModeVM:
 		if link := c.BuildLink; link != nil {
@@ -196,6 +194,9 @@ func (g *Guest) Configure(_ context.Context, c *Claim) error {
 		if c.BuildLink != nil {
 			return Refused("build_link: a container-mode relay's address is the one its container was given")
 		}
+		if c.UpstreamAllow != nil {
+			return Refused("upstream_allow: a container-mode relay refuses no address, so it takes no exceptions")
+		}
 		g.link, g.guest = *firstIPv4(g.cfg.Interface), netip.Addr{}
 	}
 	return nil
@@ -209,23 +210,28 @@ func (g *Guest) Start(ctx context.Context, s *Session) error {
 	g.mu.Lock()
 	g.session, g.ctx = s, ctx
 	g.mu.Unlock()
+	// The claim's roots are the only ones (CLAIM-26), and the relay offers
+	// the hybrid post-quantum group first (GUEST-43).
 	roots := x509.NewCertPool()
-	if s.claim.SystemRoots {
-		if sys, err := x509.SystemCertPool(); err == nil && sys != nil {
-			roots = sys
-		}
-	}
 	for _, r := range s.claim.Roots {
 		roots.AddCert(r)
 	}
 	g.upstream = &http.Transport{
-		DialContext:        g.dialUpstream,
-		TLSClientConfig:    &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+		DialContext: g.dialUpstream,
+		TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12,
+			CurvePreferences: UpstreamGroups},
 		DisableCompression: true,
 		DisableKeepAlives:  true,
 		// HTTP/1.1 only: an empty map turns HTTP/2 off.
 		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
 		ResponseHeaderTimeout: UpstreamTimeout,
+	}
+	if s.claim.NoUpstreamTLS {
+		// No upstream TLS connection is opened at all (GUEST-43, GUEST-46):
+		// an https request fails before it dials, and is answered 502.
+		g.upstream.DialTLSContext = func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("upstream TLS is off: the claim's upstream_ca_certs is null")
+		}
 	}
 	g.control = &http.Server{Handler: http.HandlerFunc(g.serveControl), ReadHeaderTimeout: HeaderTimeout}
 	var err error
@@ -387,20 +393,23 @@ func (g *Guest) serveCaptured(c net.Conn) {
 
 // refused says whether the relay refuses to connect to a on the build's
 // behalf (GUEST-46, CLAIM-41): in vm and host mode every address of the
-// build link; in host mode also loopback, unspecified, private and
-// link-local addresses and the cloud metadata addresses.
+// build link, and, but for the claim's exceptions (CLAIM-56), loopback,
+// unspecified, private and link-local addresses and the cloud metadata
+// addresses.
 func (g *Guest) refused(a netip.Addr) bool {
 	a = a.Unmap()
 	g.mu.Lock()
-	link := g.link.Masked()
+	link, allow := g.link.Masked(), g.session.claim.UpstreamAllow
 	g.mu.Unlock()
-	switch g.cfg.Mode {
-	case ModeContainer:
+	switch {
+	case g.cfg.Mode == ModeContainer:
 		return false
-	case ModeVM:
-		return link.Contains(a)
+	case link.Contains(a):
+		return true
+	case slices.ContainsFunc(allow, func(p netip.Prefix) bool { return p.Contains(a) }):
+		return false
 	}
-	return link.Contains(a) || a.IsLoopback() || a.IsUnspecified() || a.IsPrivate() ||
+	return a.IsLoopback() || a.IsUnspecified() || a.IsPrivate() ||
 		a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
 		a == netip.AddrFrom4([4]byte{169, 254, 169, 254}) || a == netip.AddrFrom4([4]byte{100, 100, 100, 200})
 }

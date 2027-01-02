@@ -51,10 +51,41 @@ func withLink(d target.Declared) string {
 }
 
 func withResolverConfig(d target.Declared) string {
-	if !d.ResolverConfig {
+	switch {
+	case d.NoResolverConfig:
+		return "the target declares that the relay reads no resolver configuration"
+	case !d.ResolverConfig:
 		return "the harness does not give the relay its resolver configuration"
 	}
 	return ""
+}
+
+func withoutResolverConfig(d target.Declared) string {
+	if !d.NoResolverConfig {
+		return "the target does not declare that the relay reads no resolver configuration"
+	}
+	return ""
+}
+
+// noResolverConfig claims a fresh relay that reads no resolver
+// configuration without upstream_dns: it has no resolvers, so the claim is
+// refused, naming upstream_dns, and the relay is still claimable with them.
+var noResolverConfig = runner.Case{
+	Name:    "a relay that reads no resolver configuration refuses a claim without upstream_dns",
+	Cites:   []string{"CLAIM-32", "CLAIM-48", "CLAIM-49"},
+	Role:    "relay",
+	Ends:    true,
+	Applies: withoutResolverConfig,
+	Run: func(t *runner.T) {
+		r := startRelay(t, attach.Params{})
+		r.tunnel(collector.New(collector.Form{}, nil))
+		rep := r.send(r.base().with(claim{"upstream_dns": remove}))
+		if refusal(t, "a claim without upstream_dns", rep, http.StatusBadRequest, "claim refused: ", false) &&
+			!strings.Contains(string(rep.Body), "upstream_dns") {
+			t.Errorf("the refusal %q does not name upstream_dns", rep.Body)
+		}
+		accepted(t, "a claim with upstream_dns after the refusal", r.send(r.base()))
+	},
 }
 
 // The second listed resolver of resolverOrder.
@@ -244,7 +275,8 @@ var noUsableResolver = runner.Case{
 
 // vmLink claims a fresh vm-mode relay with the declared build_link: the
 // relay serves at its relay address, and its lease gives the guest address
-// at the link's length.
+// at the link's length. On a frame link the build environment has taken that
+// lease to serve on it at all; on a kernel interface it takes one here.
 var vmLink = runner.Case{
 	Name:    "a vm-mode relay takes the build_link's relay address and leases its guest address",
 	Cites:   []string{"CLAIM-37"},
@@ -256,7 +288,10 @@ var vmLink = runner.Case{
 		r.tunnel(collector.New(collector.Form{}, nil))
 		accepted(t, "the claim", r.send(r.base()))
 		link := declaredLink(r.d)
-		r.build(link)
+		if l, ok := r.build(link).Lease(); ok {
+			checkLease(t, l, link)
+			return
+		}
 		pc, err := t.Network(attach.Build).ListenPacket(t.Context(), "udp", "0.0.0.0:68")
 		if err != nil {
 			t.Fatalf("the DHCP client's socket: %v", err)
@@ -280,22 +315,30 @@ func checkLease(t *runner.T, l dhcp.Lease, link map[string]string) {
 	}
 }
 
-// vmNoLink claims a fresh vm-mode relay without a build_link: its build
-// interface has an address, so the claim is accepted. Only that acceptance
-// is checked. That the relay keeps that address, with its network as the
-// build link, and that it refuses the claim when the interface has none
-// (CLAIM-38) are not: no target declares the address its build interface
-// holds before the claim, or a way to start one with none.
+// vmNoLink claims a fresh vm-mode relay without a build_link. When its
+// build interface holds an address, the claim is accepted, and only that
+// acceptance is checked: that the relay keeps that address, with its
+// network as the build link, is not, since no target declares the address
+// its build interface holds before the claim. When the target declares that
+// the interface holds none (pre_claim_address = false), the claim is
+// refused, and the relay is then claimable with the build_link (CLAIM-48).
 var vmNoLink = runner.Case{
-	Name:    "a vm-mode relay claimed without a build_link accepts the claim",
-	Cites:   []string{"CLAIM-38"},
+	Name:    "a vm-mode relay claimed without a build_link accepts the claim, or refuses it when its build interface holds no address",
+	Cites:   []string{"CLAIM-38", "CLAIM-48"},
 	Role:    "relay",
 	Ends:    true,
 	Applies: inMode(relay.ModeVM),
 	Run: func(t *runner.T) {
 		r := startRelay(t, attach.Params{})
 		r.tunnel(collector.New(collector.Form{}, nil))
-		accepted(t, "a claim without build_link", r.send(r.base().with(claim{"build_link": remove})))
+		if !r.d.NoPreClaimAddress {
+			accepted(t, "a claim without build_link", r.send(r.base().with(claim{"build_link": remove})))
+			return
+		}
+		rep := r.send(r.base().with(claim{"build_link": remove}))
+		if refusal(t, "a claim without build_link to a relay whose build interface holds no address", rep, http.StatusBadRequest, "claim refused: ", false) {
+			accepted(t, "a claim with the build_link after the refusal", r.send(r.base()))
+		}
 	},
 }
 
@@ -333,20 +376,62 @@ var hostLink = runner.Case{
 	},
 }
 
-// hostNoLink claims a fresh host-mode relay without a build_link: it builds
-// its link on its own segment, on which the build takes a lease and reaches
-// it.
+// withSegment applies to a host-mode relay that states the segment it was
+// started with, and withoutSegment to one that states none.
+func withSegment(d target.Declared) string {
+	if d.Segment == nil {
+		return "the target states no segment: the relay was started without one"
+	}
+	return ""
+}
+
+func withoutSegment(d target.Declared) string {
+	if d.Segment != nil {
+		return "the target states the segment " + d.Segment.Prefix + " the relay was started with"
+	}
+	return ""
+}
+
+// hostNoLink claims a fresh host-mode relay that states its segment
+// without a build_link: it builds its link on that segment, on which the
+// build reaches it and, on a frame link, takes its lease.
 var hostNoLink = runner.Case{
-	Name:    "a host-mode relay claimed without a build_link builds its link on its own segment",
+	Name:    "a host-mode relay started with a segment and claimed without a build_link builds its link on that segment",
 	Cites:   []string{"CLAIM-39"},
 	Role:    "relay",
 	Ends:    true,
-	Applies: inMode(relay.ModeHost),
+	Applies: both(inMode(relay.ModeHost), withSegment),
 	Run: func(t *runner.T) {
 		r := startRelay(t, attach.Params{})
 		r.tunnel(collector.New(collector.Form{}, nil))
 		accepted(t, "a claim without build_link", r.send(r.base().with(claim{"build_link": remove})))
-		r.build(nil)
+		seg := map[string]string{"prefix": r.d.Segment.Prefix, "relay": r.d.Segment.Relay, "guest": r.d.Segment.Guest}
+		env := r.build(seg)
+		if r.d.Link == buildenv.Frames {
+			l, _ := env.Lease()
+			checkLease(t, l, seg)
+		}
+	},
+}
+
+// hostNoSegment claims a fresh host-mode relay that states no segment
+// without a build_link, which it refuses, and then with the declared one,
+// which it accepts.
+var hostNoSegment = runner.Case{
+	Name:    "a host-mode relay started without a segment refuses a claim without a build_link",
+	Cites:   []string{"CLAIM-39", "CLAIM-48"},
+	Role:    "relay",
+	Ends:    true,
+	Applies: both(inMode(relay.ModeHost), withoutSegment, withLink),
+	Run: func(t *runner.T) {
+		r := startRelay(t, attach.Params{})
+		r.tunnel(collector.New(collector.Form{}, nil))
+		// A relay that accepted the first claim is spent, and the second
+		// would only wait on it.
+		if !refusal(t, "a claim without build_link", r.send(r.base().with(claim{"build_link": remove})), http.StatusBadRequest, "claim refused: ", false) {
+			return
+		}
+		accepted(t, "a claim with the build_link after the refusal", r.send(r.base()))
 	},
 }
 
@@ -368,6 +453,27 @@ var containerRefusesLink = runner.Case{
 			t.Errorf("the refusal %q does not name build_link", rep.Body)
 		}
 		accepted(t, "a claim without build_link after the refusal", r.send(r.base()))
+	},
+}
+
+// containerRefusesAllow claims a fresh container-mode relay, its tunnel open,
+// with a valid upstream_allow, which it refuses, since it refuses no address
+// that an entry could except, and then without one.
+var containerRefusesAllow = runner.Case{
+	Name:    "a container-mode relay refuses a claim that carries an upstream_allow",
+	Cites:   []string{"CLAIM-56", "CLAIM-49", "CLAIM-48"},
+	Role:    "relay",
+	Ends:    true,
+	Applies: inMode(relay.ModeContainer),
+	Run: func(t *runner.T) {
+		r := startRelay(t, attach.Params{})
+		r.tunnel(collector.New(collector.Form{}, nil))
+		rep := r.send(r.base().with(claim{"upstream_allow": []string{"10.20.30.80"}}))
+		if refusal(t, "a claim with an upstream_allow", rep, http.StatusBadRequest, "claim refused: ", false) &&
+			!strings.Contains(string(rep.Body), "upstream_allow") {
+			t.Errorf("the refusal %q does not name upstream_allow", rep.Body)
+		}
+		accepted(t, "a claim without upstream_allow after the refusal", r.send(r.base()))
 	},
 }
 

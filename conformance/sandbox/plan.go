@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 	"github.com/buildwarden/buildwarden-specs/conformance/upstream"
@@ -11,8 +12,8 @@ import (
 
 // The address plan. Every address of the documentation ranges (RFC 5737) is
 // the harness's own in its namespace, so that a case may start its resolvers
-// and origins at any of them, as package upstream allows, and a host-mode
-// relay, whose dial filter refuses loopback, private and link-local
+// and origins at any of them, as package upstream allows, and a relay with a
+// build link, whose dial filter refuses loopback, private and link-local
 // addresses, reaches them. The links between the relays and the harness take
 // their addresses from the shared address space (RFC 6598), which neither
 // the dial filter nor the cases use.
@@ -21,8 +22,9 @@ var (
 	// upstream, and the nameserver of ResolvConf.
 	UpstreamHarness = netip.MustParseAddr("203.0.113.10")
 	// HarnessRanges are the ranges whose every address is local to the
-	// harness's namespace: the documentation ranges.
-	HarnessRanges = upstream.DocumentationRanges
+	// harness's namespace: the documentation ranges, and the private range
+	// in which nothing listens.
+	HarnessRanges = append(slices.Clone(upstream.DocumentationRanges), upstream.PrivateRange)
 	// LinkRange holds every instance's upstream link: instance slot s has
 	// 100.64.0.4s/30, the relay at .4s+1 and the harness at .4s+2.
 	LinkRange = netip.MustParsePrefix("100.64.0.0/24")
@@ -73,16 +75,23 @@ type Link struct {
 	// Kind is "frames" or "ip".
 	Kind string
 	// Relay is the address put on the relay's end of an "ip" link before
-	// it is claimed, and Harness the build environment's at the other end.
+	// it is claimed, none when it is not valid, and Harness the build
+	// environment's at the other end.
 	Relay, Harness netip.Prefix
 }
 
 // BuildLink is the build link a relay target gets: on "frames" a socket pair,
 // on "ip" a veth pair addressed from the target's build_link, with PreClaim
-// on the relay's end, or from LauncherRelay and LauncherHarness when the
-// launcher assigns the relay's address. A build link that meets the upstream
-// addresses is an error.
+// on the relay's end unless the target declares pre_claim_address = false,
+// or from LauncherRelay and LauncherHarness when the launcher assigns the
+// relay's address. A build link that meets the upstream addresses is an
+// error.
 func BuildLink(r *target.Relay) (Link, error) {
+	if r.Segment != nil {
+		if err := checkRange("relay.segment", r.Segment); err != nil {
+			return Link{}, err
+		}
+	}
 	switch r.Link {
 	case "frames":
 		if r.AddressByLauncher {
@@ -98,7 +107,11 @@ func BuildLink(r *target.Relay) (Link, error) {
 		}
 		p := netip.MustParsePrefix(r.BuildLink.Prefix)
 		g := netip.MustParseAddr(r.BuildLink.Guest)
-		return Link{Kind: "ip", Relay: PreClaim, Harness: netip.PrefixFrom(g, p.Bits())}, nil
+		l := Link{Kind: "ip", Relay: PreClaim, Harness: netip.PrefixFrom(g, p.Bits())}
+		if !r.HasPreClaimAddress() {
+			l.Relay = netip.Prefix{}
+		}
+		return l, nil
 	}
 	return Link{}, fmt.Errorf("relay.link %q is none of frames, ip", r.Link)
 }
@@ -110,18 +123,36 @@ func checkBuildLink(b *target.BuildLink) error {
 	if b == nil {
 		return errors.New("[relay] has no build_link")
 	}
+	return checkRange("relay.build_link", b)
+}
+
+// checkRange refuses a segment, given as key, that overlaps the ranges the
+// sandbox uses.
+func checkRange(key string, b *target.BuildLink) error {
 	p, err := netip.ParsePrefix(b.Prefix)
 	if err != nil {
-		return fmt.Errorf("relay.build_link.prefix: %w", err)
+		return fmt.Errorf("%s.prefix: %w", key, err)
 	}
 	used := append(append([]netip.Prefix{}, HarnessRanges...), LinkRange, PreClaim.Masked())
 	for _, r := range used {
 		if p.Overlaps(r) {
-			return fmt.Errorf("relay.build_link %s overlaps %s, which the sandbox uses; choose a build link outside %v", p, r, used)
+			return fmt.Errorf("%s %s overlaps %s, which the sandbox uses; choose one outside %v", key, p, r, used)
 		}
 	}
 	return nil
 }
+
+// GuestMACs are the MAC addresses of a guest's NICs, one per link in the
+// order the sandbox makes them: the build link's, then the upstream's.
+var GuestMACs = []string{"52:54:00:62:77:01", "52:54:00:62:77:02"}
+
+// GuestBridges and GuestTaps are the names, in a guest's relay namespace, of
+// the bridge and the tap of each link, in the same order: the namespace is
+// the instance's own, so they need not be unique to the harness process.
+var (
+	GuestBridges = []string{"bwbr0", "bwbr1"}
+	GuestTaps    = []string{"bwtap0", "bwtap1"}
+)
 
 // Names are the names of one instance's links and container: unique to the
 // harness process and the instance, and short enough for an interface name

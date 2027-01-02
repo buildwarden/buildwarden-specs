@@ -216,10 +216,9 @@ func claimRelay(t *runner.T, o buildOpts) *build {
 	b := &build{t: t, in: in, up: up}
 	b.c = collector.New(o.form, o.fault)
 	b.w = &served{c: b.c, abortComplete: o.abortComplete, override: o.override}
-	no := false
 	b.cfg = claimant.Config{
 		CollectorToken: o.form.Token, CaptureMode: o.capture,
-		UpstreamDNS: up.DNS(), UpstreamCACerts: []string{string(up.CA.PEM())}, UpstreamSystemCA: &no,
+		UpstreamDNS: up.DNS(), UpstreamCACerts: []string{string(up.CA.PEM())},
 	}
 	if d.BuildLink != nil {
 		b.cfg.BuildLink = &claimant.BuildLink{Prefix: d.BuildLink.Prefix, Relay: d.BuildLink.Relay, Guest: d.BuildLink.Guest}

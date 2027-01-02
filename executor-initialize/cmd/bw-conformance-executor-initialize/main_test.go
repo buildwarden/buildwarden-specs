@@ -9,30 +9,38 @@ import (
 
 	"github.com/buildwarden/buildwarden-specs/conformance/command"
 	executorinitialize "github.com/buildwarden/buildwarden-specs/executor-initialize"
+	"github.com/buildwarden/buildwarden-specs/executor-initialize/cases"
 )
 
-// TestRequirementsAllListed holds the command to what it is until S2's item
-// adds the executor's cases: requirements -check passes, and every
-// requirement is listed with the reason it has no case.
-func TestRequirementsAllListed(t *testing.T) {
+func run(t *testing.T, args ...string) (status int, output string) {
+	t.Helper()
+	var out bytes.Buffer
+	status = command.Main(executorinitialize.Spec, cases.Cases, args, &out, &out)
+	return status, out.String()
+}
+
+// TestRequirements: requirements -check passes, and every requirement of the
+// document is listed with the cases that cite it or the reason it has none.
+// While the specification had no suite each had a reason, which this test then
+// held; that none is left out is what it holds, as before.
+func TestRequirements(t *testing.T) {
 	t.Parallel()
-	var out, errb bytes.Buffer
-	if c := command.Main(executorinitialize.Spec, nil, []string{"requirements", "-check"}, &out, &errb); c != 0 {
-		t.Fatalf("requirements -check exited %d: %s%s", c, out.String(), errb.String())
+	if c, out := run(t, "requirements", "-check"); c != 0 {
+		t.Fatalf("requirements -check exited %d: %s", c, out)
 	}
-	out.Reset()
-	if c := command.Main(executorinitialize.Spec, nil, []string{"requirements"}, &out, &errb); c != 0 {
-		t.Fatalf("requirements exited %d: %s", c, errb.String())
+	c, out := run(t, "requirements")
+	if c != 0 {
+		t.Fatalf("requirements exited %d: %s", c, out)
 	}
 	l, err := executorinitialize.Spec.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	listed := 0
-	for _, line := range strings.Split(out.String(), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "INIT-") {
-			if !strings.Contains(line, "\tnot machine-checked: ") {
-				t.Errorf("a requirement is not listed with a reason: %q", line)
+			if !strings.Contains(line, "\tcases: ") && !strings.Contains(line, "\tnot machine-checked: ") {
+				t.Errorf("a requirement is listed with neither a case nor a reason: %q", line)
 			}
 			listed++
 		}
@@ -42,12 +50,12 @@ func TestRequirementsAllListed(t *testing.T) {
 	}
 }
 
-// TestRunRunsNothing has run read a target file whose program does not
-// exist: the command starts nothing, so it reports no case and succeeds.
-func TestRunRunsNothing(t *testing.T) {
+// TestRunOfAnotherRole: a relay is no executor, so nothing of it is started,
+// not even its program, which does not exist: the run reports no case and
+// succeeds. So it was for every target before the suite had cases.
+func TestRunOfAnotherRole(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	tf := filepath.Join(dir, "relay.toml")
+	tf := filepath.Join(t.TempDir(), "relay.toml")
 	body := `role = "relay"
 os = ["linux", "darwin", "windows"]
 launcher = "exec"
@@ -63,11 +71,29 @@ build_link = { prefix = "10.100.0.0/30", relay = "10.100.0.1", guest = "10.100.0
 	if err := os.WriteFile(tf, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var out, errb bytes.Buffer
-	if c := command.Main(executorinitialize.Spec, nil, []string{"run", "-target", tf}, &out, &errb); c != 0 {
-		t.Fatalf("run exited %d: %s%s", c, out.String(), errb.String())
+	c, out := run(t, "run", "-target", tf)
+	if c != 0 || !strings.Contains(out, "0 passed, 0 failed, 0 not applicable") {
+		t.Errorf("run exited %d and reported:\n%s", c, out)
 	}
-	if !strings.Contains(out.String(), "0 passed, 0 failed, 0 not applicable") {
-		t.Errorf("run reported:\n%s", out.String())
+}
+
+// TestRunWithoutARuntime: a host without the container runtime is an error that
+// names it, and no case is skipped or passed.
+func TestRunWithoutARuntime(t *testing.T) {
+	t.Parallel()
+	tf := filepath.Join(t.TempDir(), "executor.toml")
+	body := `role = "executor"
+os = ["linux"]
+
+[executor]
+binary = "agent"
+runtime = "no-such-runtime"
+`
+	if err := os.WriteFile(tf, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, out := run(t, "run", "-target", tf)
+	if c != command.ExitFail || !strings.Contains(out, "no-such-runtime") || strings.Contains(out, "passed") {
+		t.Errorf("run exited %d and said:\n%s", c, out)
 	}
 }

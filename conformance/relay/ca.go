@@ -13,6 +13,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/buildwarden/buildwarden-specs/conformance/truststore"
 )
 
 // CRLURL is the CRL distribution point every leaf names (GUEST-42), where the
@@ -33,13 +35,25 @@ type CA struct {
 	// and its this-update and next-update are the CA's validity, so that it
 	// is the same on every request (GUEST-24).
 	CRL []byte
+	// JKS and PKCS12 are the certificate as the truststores the relay
+	// serves (GUEST-58 to GUEST-60), made with the CA, so that each is the
+	// same on every request.
+	JKS, PKCS12 []byte
 
 	mu     sync.Mutex
 	leaves map[string]*tls.Certificate
 }
 
-// newCA makes a CA with a fresh ECDSA P-256 key.
-func newCA() (*CA, error) {
+// CALifetime is how long past the claim the build's CA is valid: the larger
+// of 24 hours and the claim's build timeout, plus an hour (relay-claim
+// CLAIM-55). timeout is zero for a claim that gives none.
+func CALifetime(timeout time.Duration) time.Duration {
+	return max(24*time.Hour, timeout) + time.Hour
+}
+
+// newCA makes a CA with a fresh ECDSA P-256 key, valid from an hour before
+// now for lifetime after it.
+func newCA(lifetime time.Duration) (*CA, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("the build's CA key: %w", err)
@@ -53,7 +67,7 @@ func newCA() (*CA, error) {
 		SerialNumber:          serial,
 		Subject:               pkix.Name{CommonName: "BuildWarden conformance relay CA"},
 		NotBefore:             now.Add(-time.Hour),
-		NotAfter:              now.Add(24 * time.Hour),
+		NotAfter:              now.Add(lifetime),
 		IsCA:                  true,
 		BasicConstraintsValid: true,
 		MaxPathLenZero:        true,
@@ -77,7 +91,8 @@ func newCA() (*CA, error) {
 	}
 	return &CA{
 		Cert: cert, Key: key, PEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
-		CRL: crl, leaves: map[string]*tls.Certificate{},
+		CRL: crl, JKS: truststore.JKS(cert), PKCS12: truststore.PKCS12(cert),
+		leaves: map[string]*tls.Certificate{},
 	}, nil
 }
 

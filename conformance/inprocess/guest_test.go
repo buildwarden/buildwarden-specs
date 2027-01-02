@@ -56,7 +56,7 @@ func claim(t *testing.T, mode string, edit func(*claimant.Config)) *claimed {
 	t.Cleanup(func() { _ = c.in.Stop() })
 	c.coll = collector.New(collector.Form{Context: map[string][]byte{"a": []byte("a")}}, nil)
 	d := a.Declared()
-	cfg := claimant.Config{UpstreamDNS: c.up.DNS(), UpstreamCACerts: []string{string(c.up.CA.PEM())}, UpstreamSystemCA: new(bool)}
+	cfg := claimant.Config{UpstreamDNS: c.up.DNS(), UpstreamCACerts: []string{string(c.up.CA.PEM())}}
 	if d.BuildLink != nil {
 		cfg.BuildLink = &claimant.BuildLink{Prefix: d.BuildLink.Prefix, Relay: d.BuildLink.Relay, Guest: d.BuildLink.Guest}
 	}
@@ -140,6 +140,32 @@ func (c *claimed) doHost(t *testing.T, url, host string) (int, http.Header, stri
 	return resp.StatusCode, resp.Header, string(b)
 }
 
+// TestHostWithoutSegment holds a host-mode relay started without a segment
+// to CLAIM-39: a claim without a build_link is refused, and the relay states
+// no segment.
+func TestHostWithoutSegment(t *testing.T) {
+	t.Parallel()
+	ctx := testCtx(t)
+	a := HostWithoutSegment()
+	defer a.Close()
+	if d := a.Declared(); d.Segment != nil || d.Mode != relay.ModeHost {
+		t.Fatalf("declared mode %q with segment %+v, want host with none", d.Mode, d.Segment)
+	}
+	in, err := a.Start(ctx, attach.Params{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Stop()
+	cl := claimant.Claimant{Net: network(t, a, attach.Claim), Endpoint: in.Claim()}
+	rep, err := cl.Claim(ctx, claimant.Config{CollectorURL: "http://192.0.2.10", UpstreamDNS: []string{"192.0.2.53"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Status != 400 || !strings.HasPrefix(string(rep.Body), "claim refused: build_link") {
+		t.Errorf("answered %d %q, want 400 claim refused: build_link ...", rep.Status, rep.Body)
+	}
+}
+
 func TestModeRefusals(t *testing.T) {
 	t.Parallel()
 	link := &claimant.BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"}
@@ -190,11 +216,12 @@ func TestModeRefusals(t *testing.T) {
 			t.Errorf("the heartbeat at %v: %d %q", VMInterface.Addr(), status, body)
 		}
 	})
-	t.Run("a host claim without a build_link takes the default segment", func(t *testing.T) {
+	t.Run("a host claim without a build_link takes the relay's segment", func(t *testing.T) {
 		t.Parallel()
 		c := claim(t, relay.ModeHost, func(cfg *claimant.Config) { cfg.BuildLink = nil })
-		if l, _ := c.env.Lease(); l.Address != netip.PrefixFrom(relay.DefaultSegment.Guest, 30) || l.Server != relay.DefaultSegment.Relay {
-			t.Errorf("the lease: %v from %v", l.Address, l.Server)
+		want := netip.PrefixFrom(netip.MustParseAddr(Segment.Guest), 30)
+		if l, _ := c.env.Lease(); l.Address != want || l.Server != netip.MustParseAddr(Segment.Relay) {
+			t.Errorf("the lease: %v from %v, want %v from %s", l.Address, l.Server, want, Segment.Relay)
 		}
 	})
 }
@@ -307,16 +334,24 @@ func TestRefusedUpstreams(t *testing.T) {
 	for _, tc := range []struct {
 		mode, host string
 	}{
+		// 10.1.2.3 stands beside the claim's exceptions, and the build link
+		// inside one: neither is excepted (relay-claim CLAIM-56).
 		{relay.ModeHost, "10.1.2.3"},
 		{relay.ModeHost, "127.0.0.1"},
 		{relay.ModeHost, "169.254.169.254"},
 		{relay.ModeHost, "100.100.100.200"},
 		{relay.ModeHost, "10.100.0.2"},
 		{relay.ModeVM, "10.100.0.2"},
+		{relay.ModeVM, "10.1.2.3"},
+		{relay.ModeVM, "127.0.0.1"},
+		{relay.ModeVM, "169.254.169.254"},
+		{relay.ModeVM, "100.100.100.200"},
 	} {
 		t.Run(tc.mode+" "+tc.host, func(t *testing.T) {
 			t.Parallel()
-			c := claim(t, tc.mode, nil)
+			c := claim(t, tc.mode, func(cfg *claimant.Config) {
+				cfg.UpstreamAllow = []string{"10.1.2.4", "10.100.0.0/16"}
+			})
 			// The address is served upstream, so that only the relay's
 			// refusal stops the request.
 			ln, err := network(t, c.a, attach.Upstream).Listen(testCtx(t), "tcp", tc.host+":80")
@@ -353,6 +388,29 @@ func TestRefusedUpstreams(t *testing.T) {
 			t.Errorf("the origin was sent %d requests", n)
 		}
 	})
+	for _, mode := range []string{relay.ModeHost, relay.ModeVM} {
+		t.Run(mode+" reaches an address upstream_allow lists", func(t *testing.T) {
+			t.Parallel()
+			c := claim(t, mode, func(cfg *claimant.Config) { cfg.UpstreamAllow = []string{"10.1.2.0/24"} })
+			ln, err := network(t, c.a, attach.Upstream).Listen(testCtx(t), "tcp", "10.1.2.3:80")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			go func() {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				_, _ = http.ReadRequest(bufio.NewReader(conn))
+				_, _ = io.WriteString(conn, "HTTP/1.1 204 No Content\r\n\r\n")
+				_ = conn.Close()
+			}()
+			if status, _, body := c.doHost(t, "http://"+originAddr.String()+"/", "10.1.2.3"); status != 204 {
+				t.Errorf("%d %q, want the upstream's 204; the relay's log:\n%s", status, body, c.in.Log())
+			}
+		})
+	}
 	t.Run("container mode refuses none", func(t *testing.T) {
 		t.Parallel()
 		c := claim(t, relay.ModeContainer, nil)
@@ -384,13 +442,16 @@ func TestNothingRecordedAfterCompletion(t *testing.T) {
 	}
 	waitCompletion(t, c.coll)
 	before, _, _ := c.coll.Ledger()
+	// 503 is what GUEST-61 has a relay answer from the completion on, where
+	// it was the harness's own 409; that nothing is recorded or stored, which
+	// this test is about, is checked below as before.
 	for _, url := range []string{"http://" + originName + "/", "http://cwd/a"} {
-		if status, _, _ := c.do(t, "GET", url, nil); status != 409 {
-			t.Errorf("GET %s after the completion: %d, want 409", url, status)
+		if status, _, _ := c.do(t, "GET", url, nil); status != 503 {
+			t.Errorf("GET %s after the completion: %d, want 503", url, status)
 		}
 	}
-	if status, _, _ := c.do(t, "POST", "http://artifacts/late", []byte("x")); status != 409 {
-		t.Errorf("an artifact after the completion: %d, want 409", status)
+	if status, _, _ := c.do(t, "POST", "http://artifacts/late", []byte("x")); status != 503 {
+		t.Errorf("an artifact after the completion: %d, want 503", status)
 	}
 	if status, _, body := c.do(t, "GET", "http://artifacts/heartbeat", nil); status != 200 || body != "ok\n" {
 		t.Errorf("the heartbeat after the completion: %d %q", status, body)

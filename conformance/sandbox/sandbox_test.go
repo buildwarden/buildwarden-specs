@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -48,11 +49,11 @@ func TestUpstreamLinks(t *testing.T) {
 }
 
 // TestRanges checks that the parts of the plan do not meet: the harness's
-// ranges are the documentation ranges every upstream server is in, and no
-// link, build address or pre-claim address is in them.
+// ranges are the documentation ranges every upstream server is in and the
+// private range, and no link, build address or pre-claim address is in them.
 func TestRanges(t *testing.T) {
-	if len(HarnessRanges) != len(upstream.DocumentationRanges) {
-		t.Fatalf("HarnessRanges %v, want the documentation ranges %v", HarnessRanges, upstream.DocumentationRanges)
+	if want := append(slices.Clone(upstream.DocumentationRanges), upstream.PrivateRange); !slices.Equal(HarnessRanges, want) {
+		t.Fatalf("HarnessRanges %v, want the documentation ranges and the private range, %v", HarnessRanges, want)
 	}
 	if err := upstream.CheckAddress(UpstreamHarness); err != nil {
 		t.Error(err)
@@ -88,12 +89,18 @@ func TestBuildLink(t *testing.T) {
 			name: "ip with a build_link", r: target.Relay{Link: "ip", BuildLink: link("10.100.0.0/30", "10.100.0.1", "10.100.0.2")},
 			want: Link{Kind: "ip", Relay: PreClaim, Harness: netip.MustParsePrefix("10.100.0.2/30")},
 		},
+		{
+			name: "ip with no pre-claim address", r: target.Relay{Link: "ip", BuildLink: link("10.100.0.0/30", "10.100.0.1", "10.100.0.2"), PreClaimAddress: new(false)},
+			want: Link{Kind: "ip", Harness: netip.MustParsePrefix("10.100.0.2/30")},
+		},
 		{name: "ip by the launcher", r: target.Relay{Link: "ip", AddressByLauncher: true}, want: Link{Kind: "ip", Relay: LauncherRelay, Harness: LauncherHarness}},
 		{name: "frames by the launcher", r: target.Relay{Link: "frames", AddressByLauncher: true}, wantErr: "a relay on a frames link takes its address from the claim's build_link"},
 		{name: "in a documentation range", r: target.Relay{Link: "ip", BuildLink: link("192.0.2.0/30", "192.0.2.1", "192.0.2.2")}, wantErr: "relay.build_link 192.0.2.0/30 overlaps 192.0.2.0/24, which the sandbox uses"},
 		{name: "around a documentation range", r: target.Relay{Link: "frames", BuildLink: link("203.0.0.0/16", "203.0.0.1", "203.0.0.2")}, wantErr: "overlaps 203.0.113.0/24"},
 		{name: "in the link range", r: target.Relay{Link: "ip", BuildLink: link("100.64.0.0/30", "100.64.0.1", "100.64.0.2")}, wantErr: "overlaps 100.64.0.0/24"},
 		{name: "on the pre-claim address", r: target.Relay{Link: "ip", BuildLink: link("10.0.2.0/30", "10.0.2.1", "10.0.2.2")}, wantErr: "overlaps 10.0.2.0/24"},
+		{name: "a segment in a documentation range", r: target.Relay{Link: "frames", BuildLink: link("10.100.0.0/30", "10.100.0.1", "10.100.0.2"), Segment: link("198.51.100.0/30", "198.51.100.1", "198.51.100.2")}, wantErr: "relay.segment 198.51.100.0/30 overlaps 198.51.100.0/24"},
+		{name: "with a segment", r: target.Relay{Link: "frames", BuildLink: link("10.100.0.0/30", "10.100.0.1", "10.100.0.2"), Segment: link("10.102.0.0/30", "10.102.0.1", "10.102.0.2")}, want: Link{Kind: "frames"}},
 		{name: "an unknown kind", r: target.Relay{Link: "vsock"}, wantErr: `relay.link "vsock" is none of frames, ip`},
 	}
 	for _, tt := range tests {
@@ -280,6 +287,12 @@ func TestProbe(t *testing.T) {
 		},
 		{name: "oci as a user", p: Probe{Euid: 1000, NetNS: ok}, launcher: "oci", wantErr: "the oci launcher needs root"},
 		{name: "oci in a user namespace", p: Probe{Euid: 0, InUserNS: true, NetNS: ok}, launcher: "oci", wantErr: "runs as uid 0 in a user namespace of its own"},
+		{name: "root, qemu", p: Probe{Euid: 0, NetNS: ok}, launcher: "qemu"},
+		{name: "qemu as a user", p: Probe{Euid: 1000, NetNS: ok}, launcher: "qemu", wantErr: "the qemu launcher needs root, since the harness makes the guest's taps and bridges"},
+		{name: "qemu in a user namespace", p: Probe{Euid: 0, InUserNS: true, NetNS: ok}, launcher: "qemu", wantErr: "runs as uid 0 in a user namespace of its own"},
+		{name: "root, firecracker", p: Probe{Euid: 0, NetNS: ok}, launcher: "firecracker"},
+		{name: "firecracker as a user", p: Probe{Euid: 1000, NetNS: ok}, launcher: "firecracker", wantErr: "the firecracker launcher needs root, since the harness makes the guest's taps and bridges, and firecracker opens the taps and /dev/kvm"},
+		{name: "firecracker in a user namespace", p: Probe{Euid: 0, InUserNS: true, NetNS: ok}, launcher: "firecracker", wantErr: "runs as uid 0 in a user namespace of its own"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -313,6 +326,11 @@ func TestReexecs(t *testing.T) {
 		{name: "an oci relay as a user", f: relay("oci"), euid: 1000},
 		{name: "an external relay", f: relay("external"), euid: 1000},
 		{name: "a collector", f: target.File{Role: "collector", Launcher: "exec"}, euid: 1000},
+		// A release's binary is no longer started in the sandbox, so its
+		// check needs no namespace of its own: what re-runs is still exactly
+		// what the sandbox serves without root.
+		{name: "a release as a user", f: target.File{Role: "release"}, euid: 1000},
+		{name: "a release as root", f: target.File{Role: "release"}, euid: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

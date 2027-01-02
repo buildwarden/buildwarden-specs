@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/buildwarden/buildwarden-specs/relay-shape-linux-vm/v1.entry.schema.json",
+  "title": "A linux-vm/v1 entry of a relay release's shapes",
+  "description": "One entry of shapes in relay-release.json whose shape is linux-vm/v1 (LINUXVM-1). relay-shape-linux-vm/v1.md is normative, and relay-release-forms' v1.manifest.schema.json gives the form of a file's name, which this schema leaves to it. A member or a role this version does not name is left alone, as a later one may add it.",
+  "type": "object",
+  "required": ["shape", "os", "arch", "memory_mib", "files"],
+  "properties": {
+    "shape": {"type": "string", "const": "linux-vm/v1"},
+    "os": {"type": "string", "const": "linux"},
+    "arch": {
+      "description": "The architecture of the kernel and the relay, as Go names it.",
+      "type": "string",
+      "enum": ["amd64", "arm64"]
+    },
+    "memory_mib": {
+      "description": "The least memory, in mebibytes, the machine runs in (LINUXVM-11).",
+      "type": "integer",
+      "minimum": 1
+    },
+    "files": {
+      "description": "The files, by role.",
+      "type": "object",
+      "required": ["kernel", "initramfs"],
+      "properties": {
+        "kernel": {"$ref": "#/$defs/file"},
+        "initramfs": {"$ref": "#/$defs/file"},
+        "contents": {"$ref": "#/$defs/file"}
+      }
+    }
+  },
+  "$defs": {
+    "file": {
+      "description": "A file of the release, as relay-release-forms gives one (FORM-4).",
+      "type": "object",
+      "required": ["name", "size", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 255},
+        "size": {"type": "integer", "minimum": 0},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  }
+}

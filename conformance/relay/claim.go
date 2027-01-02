@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // TunnelURL is the collector_url that selects the tunnel (CLAIM-22).
@@ -36,11 +39,11 @@ type Claim struct {
 	// CaptureMode is one of the four modes; an empty or absent field is
 	// CaptureNone.
 	CaptureMode string
-	// Roots are the certificates of upstream_ca_certs, and SystemRoots
-	// whether the system's roots are trusted beside them (CLAIM-26,
-	// CLAIM-27).
-	Roots       []*x509.Certificate
-	SystemRoots bool
+	// Roots are the certificates of upstream_ca_certs, the only roots the
+	// relay trusts upstream; NoUpstreamTLS says the claim sent null, and
+	// the relay opens no upstream TLS connection at all (CLAIM-26).
+	Roots         []*x509.Certificate
+	NoUpstreamTLS bool
 	// Environment is nil for a claim that carries none. Its fields are as
 	// sent: whether they can be used is found at the start (CLAIM-28).
 	Environment *Environment
@@ -50,6 +53,19 @@ type Claim struct {
 	// are the servers the relay resolves through (CLAIM-31, CLAIM-32).
 	UpstreamDNS []netip.Addr
 	Resolvers   []netip.Addr
+	// UpstreamAllow are the claim's exceptions to the addresses the relay
+	// refuses upstream, an address as its /32, or nil when it has none
+	// (CLAIM-56).
+	UpstreamAllow []netip.Prefix
+	// BuildTimeout is the claim's build_timeout_seconds, or 0 when it has
+	// none (CLAIM-55).
+	BuildTimeout time.Duration
+	// TrailingDownloadTimeout is the claim's
+	// trailing_download_timeout_seconds: how long the relay waits at the
+	// completion for the exchanges in progress, in seconds, 0 for not at
+	// all, which an absent field is too, and -1 for until each has ended
+	// (CLAIM-57).
+	TrailingDownloadTimeout int64
 }
 
 // Tunnel says whether the claim selects the tunnel.
@@ -97,8 +113,10 @@ type member struct {
 // members. Where relay-claim lets a relay be lenient, this one is not: a
 // member whose name is a field's in another case, a member named twice, a
 // member whose value is null, and anything after the object are each
-// refused, because a claimant sends none of them (CLAIM-17, CLAIM-18). A
-// member whose name is no field is refused with the reason CLAIM-19 gives.
+// refused, because a claimant sends none of them (CLAIM-17, CLAIM-18); the
+// claim's upstream_ca_certs alone may be null, a value of its own
+// (CLAIM-26). A member whose name is no field is refused with the reason
+// CLAIM-19 gives.
 func object(b []byte, where string, fields []string) ([]member, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
@@ -129,7 +147,7 @@ func object(b []byte, where string, fields []string) ([]member, error) {
 			return nil, invalid("%sthe member %q is the field %q in another case", where, name, fields[i])
 		case seen[name]:
 			return nil, invalid("%sthe member %q is given twice", where, name)
-		case string(v) == "null":
+		case string(v) == "null" && (where != "" || name != "upstream_ca_certs"):
 			return nil, invalid("%sthe member %q is null", where, name)
 		}
 		seen[name] = true
@@ -188,14 +206,14 @@ func bytesField(m member, where string) ([]byte, error) {
 }
 
 var (
-	claimFields       = []string{"collector_url", "collector_token", "capture_mode", "upstream_ca_certs", "upstream_system_ca", "environment", "build_link", "upstream_dns"}
+	claimFields       = []string{"collector_url", "collector_token", "capture_mode", "upstream_ca_certs", "environment", "build_link", "upstream_dns", "build_timeout_seconds", "upstream_allow", "trailing_download_timeout_seconds"}
 	environmentFields = []string{"type", "payload", "metadata"}
 	buildLinkFields   = []string{"prefix", "relay", "guest"}
 )
 
 // decode reads a claim's body and checks every rule of relay-claim that is
-// answered 400 "invalid claim: ..." (CLAIM-18 to CLAIM-30), in the order of
-// the field table. tunnel says whether the relay has accepted a tunnel.
+// answered 400 "invalid claim: ..." (CLAIM-18 to CLAIM-30, CLAIM-55 to
+// CLAIM-57), in the order of the field table. tunnel says whether the relay has accepted a tunnel.
 func decode(body []byte, tunnel bool) (*Claim, error) {
 	if len(body) > MaxClaim {
 		return nil, invalid("the body is over %d bytes", MaxClaim)
@@ -204,9 +222,9 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Claim{CaptureMode: CaptureNone, SystemRoots: true}
-	var link, dns *member
-	systemCA := true
+	c := &Claim{CaptureMode: CaptureNone}
+	var link, dns, allow *member
+	rootsSent := false
 	for i := range members {
 		m := members[i]
 		switch m.name {
@@ -217,13 +235,14 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 		case "capture_mode":
 			c.CaptureMode, err = text(m, "")
 		case "upstream_ca_certs":
+			rootsSent = true
+			if string(m.value) == "null" {
+				c.NoUpstreamTLS = true
+				break
+			}
 			var entries []string
 			if entries, err = texts(m, ""); err == nil {
 				c.Roots, err = roots(entries)
-			}
-		case "upstream_system_ca":
-			if json.Unmarshal(m.value, &systemCA) != nil {
-				err = invalid("upstream_system_ca is not a boolean")
 			}
 		case "environment":
 			c.Environment, err = environment(m)
@@ -231,14 +250,17 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 			link = &members[i]
 		case "upstream_dns":
 			dns = &members[i]
+		case "build_timeout_seconds":
+			c.BuildTimeout, err = buildTimeout(m)
+		case "upstream_allow":
+			allow = &members[i]
+		case "trailing_download_timeout_seconds":
+			c.TrailingDownloadTimeout, err = trailingDownloadTimeout(m)
 		}
 		if err != nil {
 			return nil, err
 		}
 	}
-	// What the claim says of the system's roots matters only beside roots
-	// of its own (CLAIM-27).
-	c.SystemRoots = systemCA || len(c.Roots) == 0
 	switch c.CaptureMode {
 	case "", CaptureNone:
 		c.CaptureMode = CaptureNone
@@ -258,18 +280,33 @@ func decode(body []byte, tunnel bool) (*Claim, error) {
 			return nil, err
 		}
 	}
+	if allow != nil {
+		if c.UpstreamAllow, err = upstreamAllow(*allow, c.BuildLink); err != nil {
+			return nil, err
+		}
+	}
 	if c.CollectorURL == "" {
 		return nil, invalid("collector_url is required")
 	}
 	if c.Tunnel() && !tunnel {
 		return nil, invalid("collector_url selects the tunnel, but none is open")
 	}
+	// The relay has no roots of its own: the claim names them, or says by
+	// null that there are none (CLAIM-26).
+	if !rootsSent {
+		return nil, invalid("upstream_ca_certs is required: a non-empty list of PEM bundles, or null for no upstream TLS")
+	}
 	return c, nil
 }
 
-// roots reads upstream_ca_certs. An entry that holds no PEM certificate is
-// refused: the Go relay ignores it (D5), a value that cannot be used.
+// roots reads upstream_ca_certs. An empty list is refused, as more likely a
+// claimant that found no certificates than one that meant none, which is
+// null; and so is an entry that holds no PEM certificate, which the Go
+// relay ignores (D5), a value that cannot be used (CLAIM-26).
 func roots(entries []string) ([]*x509.Certificate, error) {
+	if len(entries) == 0 {
+		return nil, invalid("upstream_ca_certs: the list is empty; send null for no upstream TLS")
+	}
 	var out []*x509.Certificate
 	for i, e := range entries {
 		rest := []byte(e)
@@ -295,6 +332,33 @@ func roots(entries []string) ([]*x509.Certificate, error) {
 		}
 	}
 	return out, nil
+}
+
+// buildTimeout reads build_timeout_seconds: a positive integer of seconds,
+// written as one, that a time.Duration holds (CLAIM-55).
+func buildTimeout(m member) (time.Duration, error) {
+	s := string(m.value)
+	n, err := strconv.ParseInt(s, 10, 64)
+	switch {
+	case err != nil && strings.Trim(s, "0123456789") == "" && s != "":
+		return 0, invalid("build_timeout_seconds %s is larger than this relay can hold", s)
+	case err != nil || n < 1 || s[0] == '0':
+		return 0, invalid("build_timeout_seconds is not a positive integer")
+	case n > int64(math.MaxInt64/time.Second):
+		return 0, invalid("build_timeout_seconds %s is larger than this relay can hold", s)
+	}
+	return time.Duration(n) * time.Second, nil
+}
+
+// trailingDownloadTimeout reads trailing_download_timeout_seconds: -1, 0 or
+// a positive integer of seconds, up to the largest signed 64-bit integer
+// (CLAIM-57).
+func trailingDownloadTimeout(m member) (int64, error) {
+	n, err := strconv.ParseInt(string(m.value), 10, 64)
+	if err != nil || n < -1 {
+		return 0, invalid("trailing_download_timeout_seconds is not -1, 0 or a positive integer of seconds")
+	}
+	return n, nil
 }
 
 func environment(m member) (*Environment, error) {
@@ -420,6 +484,50 @@ func upstreamDNS(m member, link *BuildLink) ([]netip.Addr, error) {
 			return nil, invalid("upstream_dns: %s is inside the build link %s", a, link.Prefix)
 		}
 		out = append(out, a)
+	}
+	return out, nil
+}
+
+// allowable are the networks an exception may lie in, private and
+// link-local, and the metadata address outside them (CLAIM-56).
+var allowable = []netip.Prefix{
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("100.100.100.200/32"),
+}
+
+// within says whether p lies wholly inside q.
+func within(p, q netip.Prefix) bool { return p.Bits() >= q.Bits() && q.Contains(p.Addr()) }
+
+// upstreamAllow checks CLAIM-56's rules, whatever the relay's mode.
+func upstreamAllow(m member, link *BuildLink) ([]netip.Prefix, error) {
+	bad := func(format string, a ...any) error { return invalid("upstream_allow: "+format, a...) }
+	entries, err := texts(m, "")
+	if err != nil {
+		return nil, bad("not an array of strings")
+	}
+	if len(entries) == 0 {
+		return nil, bad("the list is empty")
+	}
+	out := make([]netip.Prefix, 0, len(entries))
+	for _, e := range entries {
+		p, err := netip.ParsePrefix(e)
+		if a, aerr := netip.ParseAddr(e); aerr == nil {
+			p, err = netip.PrefixFrom(a, a.BitLen()), nil
+		}
+		switch {
+		case err != nil || !p.Addr().Is4():
+			return nil, bad("%q is not an IPv4 address or network", e)
+		case p.Masked() != p:
+			return nil, bad("%q is not its own network address", e)
+		case !slices.ContainsFunc(allowable, func(q netip.Prefix) bool { return within(p, q) }):
+			return nil, bad("%q is not a private or link-local address", e)
+		case link != nil && within(p, link.Prefix):
+			return nil, bad("%q is inside the build link %s", e, link.Prefix)
+		}
+		out = append(out, p)
 	}
 	return out, nil
 }

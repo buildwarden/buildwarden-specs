@@ -31,12 +31,16 @@ type Probe struct {
 // check is nil when this process may build the sandbox for the launcher
 // named, and otherwise an error that names what is missing.
 func (p Probe) check(launcher string) error {
-	if launcher == "oci" && (p.Euid != 0 || p.InUserNS) {
+	if (launcher == "oci" || launcher == "qemu" || launcher == "firecracker") && (p.Euid != 0 || p.InUserNS) {
 		who := fmt.Sprintf("uid %d", p.Euid)
 		if p.InUserNS {
 			who += " in a user namespace of its own"
 		}
-		return fmt.Errorf("%w: the oci launcher needs root, since the harness joins the network namespace the container runtime made to give the container its links, and this process runs as %s", ErrPrivilege, who)
+		why := "since the harness joins the network namespace the container runtime made to give the container its links"
+		if launcher == "qemu" || launcher == "firecracker" {
+			why = "since the harness makes the guest's taps and bridges, and " + launcher + " opens the taps and /dev/kvm"
+		}
+		return fmt.Errorf("%w: the %s launcher needs root, %s, and this process runs as %s", ErrPrivilege, launcher, why, who)
 	}
 	err := p.NetNS()
 	switch {
@@ -52,7 +56,9 @@ func (p Probe) check(launcher string) error {
 
 // reexecs reports whether a command that runs the target f, as effective user
 // euid, re-runs itself in a user namespace of its own: an exec relay, not run
-// as root, by a command that is not already the re-run one.
+// as root, by a command that is not already the re-run one. A release does
+// not: its binary is started outside the sandbox, and the boot of its image
+// needs root itself, which a user namespace does not give.
 func reexecs(f target.File, euid int, inUserNS bool) bool {
 	return f.Role == "relay" && f.Launcher == "exec" && euid != 0 && !inUserNS
 }

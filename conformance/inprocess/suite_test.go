@@ -32,7 +32,11 @@ func TestSuite(t *testing.T) {
 		{Name: "relay", Cites: []string{"CLAIM-1"}, Role: "relay", Run: note},
 		{Name: "collector", Cites: []string{"CLAIM-1"}, Role: "collector", Run: note},
 	})
-	want := map[string]int{"relay host": 1, "relay vm": 1, "relay container": 1, "collector ": len(Forms())}
+	// Host mode runs twice: started with a segment, and without one;
+	// container mode twice: with a resolver configuration, and without one;
+	// and vm mode twice: with an address on its build interface before the
+	// claim, and without one.
+	want := map[string]int{"relay host": 2, "relay vm": 2, "relay container": 2, "collector ": len(Forms())}
 	if !reflect.DeepEqual(seen, want) {
 		t.Errorf("the cases ran in %v, want %v", seen, want)
 	}

@@ -5,10 +5,13 @@
 // upstream_ca_certs with upstream_system_ca false (relay-claim).
 //
 // Every server is on an address in the documentation ranges, 192.0.2.0/24,
-// 198.51.100.0/24 and 203.0.113.0/24 (RFC 5737), because a host-mode relay
+// 198.51.100.0/24 and 203.0.113.0/24 (RFC 5737), because a relay with a build link
 // refuses to dial loopback, private and link-local addresses. They listen
 // on the attach.Network they are given: the in-memory network in a module's
-// own tests, and the sandbox's upstream network under a launcher.
+// own tests, and under a launcher the sandbox's upstream network or, on
+// darwin, the host's own, where each of HostAddresses is an alias of
+// loopback and a server's port below 1024 is bound above 1024, at the port
+// pf redirects it to (launch.Redirects).
 package upstream
 
 import (
@@ -28,6 +31,43 @@ var DocumentationRanges = []netip.Prefix{
 	netip.MustParsePrefix("203.0.113.0/24"),
 }
 
+// PrivateRange is the one private range the harness holds, where a launcher
+// gives it an upstream network of its own: nothing listens in it, so that a
+// connection a relay opens to an address its claim's upstream_allow lists
+// (relay-claim CLAIM-56) is refused at once, and does not wait out the
+// relay's limit. On darwin the exec launcher's relays have the host's own
+// network, where such a connection fails as that network has it.
+var PrivateRange = netip.MustParsePrefix("10.20.30.0/24")
+
+// HostAddresses are the documentation addresses the eight suites' cases
+// and the harness itself use, in order. On darwin, which has no sandbox to
+// make the ranges local, each is an alias of the loopback interface that
+// the test machine's provisioning adds (the README's "On darwin"), and the
+// exec launcher refuses to start a relay while one is missing. An address a
+// case only dials is among them, so that no dial leaves the machine, but for
+// the dials into PrivateRange.
+//
+// They are listed one by one, and not the ranges' 762 host addresses,
+// because macOS's mDNSResponder does not bear that many: it spins, and
+// every name lookup on the machine hangs. A case that needs another address
+// adds it here, which the package's test holds the cases to.
+func HostAddresses() []netip.Addr {
+	return []netip.Addr{
+		netip.MustParseAddr("192.0.2.9"),
+		netip.MustParseAddr("192.0.2.53"),
+		netip.MustParseAddr("192.0.2.54"),
+		netip.MustParseAddr("192.0.2.55"),
+		netip.MustParseAddr("192.0.2.70"),
+		netip.MustParseAddr("192.0.2.71"),
+		netip.MustParseAddr("192.0.2.80"),
+		netip.MustParseAddr("192.0.2.201"),
+		netip.MustParseAddr("198.51.100.53"),
+		netip.MustParseAddr("198.51.100.77"),
+		netip.MustParseAddr("203.0.113.10"),
+		netip.MustParseAddr("203.0.113.99"),
+	}
+}
+
 // CheckAddress is an error unless a is an IPv4 address in the documentation
 // ranges.
 func CheckAddress(a netip.Addr) error {
@@ -36,7 +76,7 @@ func CheckAddress(a netip.Addr) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("upstream: %v is not in the documentation ranges (%v): a host-mode relay refuses to dial loopback, private and link-local addresses", a, DocumentationRanges)
+	return fmt.Errorf("upstream: %v is not in the documentation ranges (%v): a relay with a build link refuses to dial loopback, private and link-local addresses", a, DocumentationRanges)
 }
 
 // World is what to start: the resolvers' addresses, in the order a claim

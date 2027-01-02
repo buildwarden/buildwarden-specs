@@ -73,7 +73,7 @@ func TestExecCommand(t *testing.T) {
 
 func TestOCIRun(t *testing.T) {
 	f := parse(t, ociRelay)
-	got := ociRun(f.OCI, "bw-conformance-7-3", "/sandbox/resolv.conf", []string{"WARDEN_CLAIM_TOKEN=tok"}, []string{"-claim-addr", ociClaim})
+	got := ociRun(f.OCI, "bw-conformance-7-3", "/sandbox/resolv.conf", []string{"WARDEN_CLAIM_TOKEN=tok"}, []string{"-claim-addr", ociClaim}, nil)
 	want := []string{
 		"run", "--rm", "--name", "bw-conformance-7-3", "--network", "none", "--pull", "never",
 		"--volume", "/sandbox/resolv.conf:/etc/resolv.conf:ro",
@@ -82,6 +82,14 @@ func TestOCIRun(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("ociRun =\n%q\nwant\n%q", got, want)
+	}
+	// A shape's launcher's options go after the harness's own and before
+	// the image, so that they cannot be taken for the relay's arguments.
+	got = ociRun(f.OCI, "n", "/r", nil, []string{"-x"}, []string{"--read-only"})
+	want = []string{"run", "--rm", "--name", "n", "--network", "none", "--pull", "never",
+		"--volume", "/r:/etc/resolv.conf:ro", "--read-only", "buildwarden-relay:conformance", "-x"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ociRun with options =\n%q\nwant\n%q", got, want)
 	}
 	if got := ociInspect("n"); !slices.Equal(got, []string{"inspect", "--format", "{{.State.Pid}}", "n"}) {
 		t.Errorf("ociInspect = %q", got)
@@ -144,6 +152,9 @@ func TestClaimHeld(t *testing.T) {
 		{name: "nowhere", text: strings.Replace(execRelay, `, "-claim-addr", "{claim}"]`, `]`, 1), wantErr: "exec.argv holds no {claim} outside an optional group, and no variable of its env holds one"},
 		{name: "only in a group", text: strings.Replace(execRelay, `"-claim-addr", "{claim}"]`, `["-claim-addr", "{claim}"]]`, 1), wantErr: "exec.argv holds no {claim}"},
 		{name: "nowhere, oci", text: strings.Replace(ociRelay, `"-claim-addr", "{claim}", `, ``, 1), wantErr: "oci.args holds no {claim}"},
+		// {build_if} is required too, and must not stand in for {claim}.
+		{name: "with build_if", text: strings.Replace(execRelay, `"{claim}"]`, `"{claim}", "--build-if={build_if}"]`, 1)},
+		{name: "nowhere, with build_if", text: strings.Replace(execRelay, `"-claim-addr", "{claim}"]`, `"--build-if={build_if}"]`, 1), wantErr: "exec.argv holds no {claim}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -176,6 +187,23 @@ func TestSandboxRelayDeclared(t *testing.T) {
 	}
 }
 
+// TestBuildIf checks that {build_if} is the name the sandbox gives the
+// relay's end of an "ip" build link, the same in exec and oci starts.
+func TestBuildIf(t *testing.T) {
+	f := parse(t, strings.Replace(execRelay, `"{claim}"]`, `"{claim}", "--build-if={build_if}"]`, 1))
+	names := sandbox.NamesFor(0x1234, 5)
+	argv, _, err := execCommand(f, map[string]string{"claim": "100.64.0.1:8301", "token": "tok", "build_if": names.Build})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "--build-if=" + names.Build; argv[len(argv)-1] != want {
+		t.Errorf("argv ends %q, want %q", argv[len(argv)-1], want)
+	}
+	if _, _, err := execCommand(f, map[string]string{"claim": "100.64.0.1:8301"}); err == nil || !strings.Contains(err.Error(), "{build_if} has no value") {
+		t.Errorf("a start with no build_if: %v", err)
+	}
+}
+
 // TestStartToken checks that a relay whose command line requires {token}
 // is not started without one, before anything is built for it.
 func TestStartToken(t *testing.T) {
@@ -183,6 +211,12 @@ func TestStartToken(t *testing.T) {
 	in := &relayInstance{f: f}
 	if err := in.start(context.Background(), attach.Params{NoClaimToken: true}); err == nil || !strings.Contains(err.Error(), "requires {token}") {
 		t.Errorf("start without a token: %v", err)
+	}
+	// A token in env is optional unless the file declares token_required.
+	f = parse(t, strings.Replace(execRelay, `guest = "10.100.0.2" }`, "guest = \"10.100.0.2\" }\ntoken_required = true", 1))
+	in = &relayInstance{f: f}
+	if err := in.start(context.Background(), attach.Params{NoClaimToken: true}); err == nil || !strings.Contains(err.Error(), "requires {token}") {
+		t.Errorf("start without a token, token_required: %v", err)
 	}
 }
 

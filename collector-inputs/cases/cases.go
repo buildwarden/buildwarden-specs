@@ -33,6 +33,7 @@ var Cases = []runner.Case{
 	notAnInput,
 	contextPaths,
 	heartbeatForwarded,
+	heartbeatWaiting,
 	readyOnce,
 	completionSent,
 	signalsNotDelivered,

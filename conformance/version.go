@@ -35,16 +35,28 @@ type Model struct {
 var Models = []Model{
 	// The claimant (package claimant), and the relay's claim endpoint
 	// (package relay).
-	{Directory: "relay-claim", Version: "v0.1.0"},
+	{Directory: "relay-claim", Version: "v0.2.0"},
 	// The collector that tests a relay (package collector), which also
 	// serves the bootstrap config a relay carries, and the relay's side of
 	// the collector protocol (package relay).
 	{Directory: "collector-outputs", Version: "v0.1.0"},
 	{Directory: "collector-inputs", Version: "v0.1.0"},
-	{Directory: "bootstrap-config", Version: "v0.1.0"},
+	{Directory: "bootstrap-config", Version: "v0.2.0"},
 	// The build environment and its address lease (packages buildenv and
 	// dhcp).
-	{Directory: "relay-guest-api", Version: "v0.1.0"},
+	{Directory: "relay-guest-api", Version: "v0.2.0"},
+	// A relay's release, its manifest and its binary's launch interface
+	// (package release, and the fixture releases of package
+	// release/fixture).
+	{Directory: "relay-release-forms", Version: "v0.1.0"},
+	// A driver registry and its client (package registry, with the fixture
+	// registries of registry/fixture and the client of
+	// registry/modelclient).
+	{Directory: "driver-registry", Version: "v0.1.0"},
+	// The relay beside an executor's guest, and the model executor (packages
+	// executor and executor/modelagent), which reads the bootstrap config as
+	// bootstrap-config v0.2.0 has an executor read it.
+	{Directory: "executor-initialize", Version: "v0.2.0"},
 }
 
 // ModelList is Models as a report names them: each a directory, a space and

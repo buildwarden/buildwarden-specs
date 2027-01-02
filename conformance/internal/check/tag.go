@@ -48,11 +48,11 @@ func Releases(versions []string) []string {
 	return out
 }
 
-// NextRelease is the version a program change to a directory is released
+// NextRelease is the version a pre-release branch's change to a directory is released
 // as, given the versions of the directory's tags: the next minor after its
 // newest release, pre-releases ignored, or v0.1.0 when it has none. It is
-// the version the loop's wf tag-next proposes pre-releases of, so a program
-// trunk heads a changed directory's CHANGELOG.md with it.
+// the version the directory's pre-releases are of, so on a pre-release branch
+// (see Release) a changed directory's CHANGELOG.md is headed with it.
 func NextRelease(versions []string) string {
 	newest := Newest(Releases(versions))
 	if newest == "" {
@@ -80,8 +80,7 @@ func PrereleasesOf(versions []string, r string) []string {
 
 // NextPre is the next pre-release of the kind, dev or rc, of the release r,
 // given the versions of the directory's tags: r-kind.N, N one more than the
-// highest of that kind and release, or 1. It is the tag wf tag-next proposes
-// (its nextPre) when r is NextRelease of the tags.
+// highest of that kind and release, or 1.
 func NextPre(versions []string, r, kind string) string {
 	n := 0
 	for _, v := range versions {
@@ -120,7 +119,7 @@ type Tagged struct {
 //     release and its notes are that version's section.
 //
 // Any other suffix is refused. Which ref the tagged commit must be on, main
-// for a release and a program trunk for a pre-release, and that a
+// for a release and a pre-release branch for a pre-release, and that a
 // pre-release's vX.Y.Z is not already released, are read from git by the
 // caller.
 func Tag(fsys fs.FS, tag string, specs []string) (Tagged, error) {

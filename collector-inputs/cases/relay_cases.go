@@ -2,7 +2,9 @@ package cases
 
 import (
 	"bytes"
+	"crypto/x509"
 	"encoding/json"
+	"io"
 	"mime"
 	"net/http"
 	"regexp"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	collectorinputs "github.com/buildwarden/buildwarden-specs/collector-inputs"
+	"github.com/buildwarden/buildwarden-specs/conformance/claimant"
 	"github.com/buildwarden/buildwarden-specs/conformance/collector"
 	"github.com/buildwarden/buildwarden-specs/conformance/runner"
 )
@@ -360,6 +363,81 @@ var heartbeatForwarded = runner.Case{
 			}
 		}
 		b.exit(0)
+	},
+}
+
+// heartbeatWaiting: the relay's wait at the completion for an exchange in
+// progress is activity (relay-guest-api, GUEST-61). The build starts a
+// download that the origin holds half way, does nothing for 6 s, so that its
+// own activity is older than any heartbeat's reach, and exits; the origin
+// ends the download 6 s later, and the heartbeats go on until then.
+var heartbeatWaiting = runner.Case{
+	Name:  "a relay that waits at the completion for a download sends heartbeats every 2 s while it waits",
+	Cites: []string{"COLLIN-30"},
+	Role:  "relay",
+	Ends:  true,
+	Run: func(t *runner.T) {
+		const slack = 500 * time.Millisecond
+		b := claimRelay(t, buildOpts{form: fullForm(), edit: func(c *claimant.Config) { c.TrailingDownloadTimeout = -1 }})
+		arrived, release := make(chan struct{}), make(chan struct{})
+		b.up.Origins.Handle(originName, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			close(arrived)
+			_, _ = rw.Write([]byte("half"))
+			_ = http.NewResponseController(rw).Flush()
+			select {
+			case <-release:
+				_, _ = rw.Write([]byte(" and half"))
+			case <-r.Context().Done():
+			}
+		}))
+		roots := x509.NewCertPool()
+		roots.AddCert(b.ca)
+		type download struct {
+			body []byte
+			err  error
+		}
+		done := make(chan download, 1)
+		go func() {
+			resp, err := b.env.Client(roots).Get("http://" + originName + "/held")
+			if err != nil {
+				done <- download{err: err}
+				return
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			done <- download{body, err}
+		}()
+		// The origin has the request, so the relay has taken it up and the
+		// exchange is in progress.
+		select {
+		case <-arrived:
+		case d := <-done:
+			t.Fatalf("the build's download ended before the origin had it: %q, %v", d.body, d.err)
+		case <-t.Context().Done():
+			t.Fatalf("the case's time ran out")
+		}
+		sleep(t, 6*time.Second)
+		const held = 6 * time.Second
+		began := time.Now()
+		time.AfterFunc(held, func() { close(release) })
+		b.exit(0)
+		if d := <-done; d.err != nil || string(d.body) != "half and half" {
+			t.Errorf("the download the relay waited for was received as %q, %v", d.body, d.err)
+		}
+		// From the exit to the end of the wait, no 2 s pass without one.
+		last := began
+		for _, r := range b.c.Requests() {
+			if r.Path != "/v1/heartbeat" || r.BeganAt.Before(began) || r.BeganAt.After(began.Add(held)) {
+				continue
+			}
+			if d := r.BeganAt.Sub(last); d > 2*time.Second+slack {
+				t.Errorf("no heartbeat came for %s while the relay waited, want one every 2s", d)
+			}
+			last = r.BeganAt
+		}
+		if d := began.Add(held).Sub(last); d > 2*time.Second+slack {
+			t.Errorf("no heartbeat came in the last %s of the relay's wait, want one every 2s", d)
+		}
 	},
 }
 

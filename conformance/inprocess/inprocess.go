@@ -3,8 +3,11 @@
 // suite runs, under plain go test, against the harness's own model of the
 // role it tests (the relay cases against package relay's relay in each of
 // its three modes, the collector cases against package collector's collector
-// in each form). It is not a launcher: the target-file format has no name for
-// it, and no command can select it.
+// in each form, the release cases against the harness's fixture release,
+// package fixture's, the registry cases against its fixture registry, and the
+// client cases against its model client, and the executor cases against its
+// model executor, in docker's containers). It is not a launcher: the target-file format has no
+// name for it, and no command can select it.
 //
 // It gives the model, from memory, each thing a launcher gives a real relay
 // from the kernel: a fresh instance for each start; a claim endpoint; the
@@ -32,15 +35,20 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"sort"
 	"sync"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
+	"github.com/buildwarden/buildwarden-specs/conformance/launch"
 	"github.com/buildwarden/buildwarden-specs/conformance/memnet"
+	registryfixture "github.com/buildwarden/buildwarden-specs/conformance/registry/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/relay"
+	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
@@ -60,6 +68,12 @@ var (
 	// BuildLink is what a host-mode and a vm-mode attachment declare the
 	// harness sends as a claim's build_link.
 	BuildLink = target.BuildLink{Prefix: "10.100.0.0/30", Relay: "10.100.0.1", Guest: "10.100.0.2"}
+	// Segment is the segment a host-mode relay of Relay is started with,
+	// and which its attachment states, for a claim without a build_link
+	// (relay-claim CLAIM-39). It is neither BuildLink nor the Go relay's
+	// default -subnet, and its addresses are in an order no default has,
+	// so that a case sees which segment the relay built its link on.
+	Segment = target.BuildLink{Prefix: "10.102.0.0/30", Relay: "10.102.0.2", Guest: "10.102.0.1"}
 	// VMInterface is the address on a vm-mode relay's build interface
 	// before a claim gives it one (CLAIM-38), and VMOtherAddresses and
 	// VMOtherRoutes those of its other interface, the upstream's, which a
@@ -80,13 +94,29 @@ var (
 // Modes are the relay's three modes, each an in-process configuration.
 var Modes = []string{relay.ModeHost, relay.ModeVM, relay.ModeContainer}
 
-// Relay is an attachment of the harness's relay in mode.
+// NoSegment is the name of the in-process configuration of a host-mode
+// relay started without a segment (HostWithoutSegment).
+const NoSegment = "host-without-segment"
+
+// NoResolverConfig is the name of the in-process configuration of a
+// container-mode relay that reads no resolver configuration
+// (ContainerWithoutResolverConfig).
+const NoResolverConfig = "container-without-resolver-config"
+
+// NoPreClaimAddress is the name of the in-process configuration of a vm-mode
+// relay whose build interface holds no address before the claim
+// (VMWithoutPreClaimAddress).
+const NoPreClaimAddress = "vm-without-pre-claim-address"
+
+// Relay is an attachment of the harness's relay in mode. In host mode the
+// relay is started with Segment, which the attachment states.
 func Relay(mode string) (attach.Attachment, error) {
 	a := &relayAttachment{mode: mode, claim: memnet.New(), up: memnet.New(), build: memnet.New()}
 	switch mode {
 	case relay.ModeHost:
 		a.d = a.declared("frames")
 		a.d.BuildLink = &BuildLink
+		a.d.Segment = &Segment
 	case relay.ModeVM:
 		a.d = a.declared("ip")
 		a.d.BuildLink = &BuildLink
@@ -100,12 +130,53 @@ func Relay(mode string) (attach.Attachment, error) {
 	return a, nil
 }
 
+// HostWithoutSegment is an attachment of the harness's relay in host mode
+// started without a segment, as a binary of relay-release-forms is, which
+// states none: it refuses a claim without a build_link (relay-claim
+// CLAIM-39).
+func HostWithoutSegment() attach.Attachment {
+	a := &relayAttachment{mode: relay.ModeHost, claim: memnet.New(), up: memnet.New(), build: memnet.New()}
+	a.d = a.declared("frames")
+	a.d.BuildLink = &BuildLink
+	return a
+}
+
+// ContainerWithoutResolverConfig is an attachment of the harness's relay in
+// container mode that reads no resolver configuration, as a relay that reads
+// no file does, and declares so: it refuses a claim without upstream_dns
+// (relay-claim CLAIM-32).
+func ContainerWithoutResolverConfig() attach.Attachment {
+	a := &relayAttachment{mode: relay.ModeContainer, claim: memnet.New(), up: memnet.New(), build: memnet.New(), noResolvConf: true}
+	a.d = a.declared("ip")
+	a.d.AddressByLauncher = true
+	a.d.Address = ContainerRelay.Addr().String()
+	a.d.ResolverConfig, a.d.NoResolverConfig = false, true
+	return a
+}
+
+// VMWithoutPreClaimAddress is an attachment of the harness's relay in vm
+// mode whose build interface holds no address before the claim, as a VM's
+// init that brings it up unaddressed gives it, and which declares so: it
+// refuses a claim without a build_link (relay-claim CLAIM-38).
+func VMWithoutPreClaimAddress() attach.Attachment {
+	a := &relayAttachment{mode: relay.ModeVM, claim: memnet.New(), up: memnet.New(), build: memnet.New(), noPreClaim: true}
+	a.d = a.declared("ip")
+	a.d.BuildLink = &BuildLink
+	a.d.NoPreClaimAddress = true
+	return a
+}
+
 type relayAttachment struct {
-	mode  string
-	d     target.Declared
-	claim *memnet.Net
-	up    *memnet.Net
-	build *memnet.Net
+	mode string
+	// noResolvConf starts the relay with no resolver configuration.
+	noResolvConf bool
+	// noPreClaim starts a vm-mode relay with no address on its build
+	// interface.
+	noPreClaim bool
+	d          target.Declared
+	claim      *memnet.Net
+	up         *memnet.Net
+	build      *memnet.Net
 }
 
 func (a *relayAttachment) declared(link string) target.Declared {
@@ -150,11 +221,18 @@ func (a *relayAttachment) Start(ctx context.Context, p attach.Params) (attach.In
 	case relay.ModeHost:
 		in.harness, in.relayEnd = memnet.Frames()
 		gc.Frames = in.relayEnd
+		if s := a.d.Segment; s != nil {
+			gc.Segment = &relay.BuildLink{
+				Prefix: netip.MustParsePrefix(s.Prefix), Relay: netip.MustParseAddr(s.Relay), Guest: netip.MustParseAddr(s.Guest),
+			}
+		}
 	case relay.ModeVM:
 		gc.Net = a.build.Host(VMInterface.Addr())
-		gc.Interface = []netip.Prefix{VMInterface}
 		gc.OtherAddresses, gc.OtherRoutes = VMOtherAddresses, VMOtherRoutes
-		own = append(own, VMInterface.Addr())
+		if !a.noPreClaim {
+			gc.Interface = []netip.Prefix{VMInterface}
+			own = append(own, VMInterface.Addr())
+		}
 	case relay.ModeContainer:
 		gc.Net = a.build.Host(ContainerRelay.Addr())
 		gc.Interface = []netip.Prefix{ContainerRelay}
@@ -171,9 +249,13 @@ func (a *relayAttachment) Start(ctx context.Context, p attach.Params) (attach.In
 		_, _ = rand.Read(b)
 		token = hex.EncodeToString(b)
 	}
+	conf := ResolvConf
+	if a.noResolvConf {
+		conf = nil
+	}
 	r, err := relay.Start(ctx, relay.Config{
 		Net: a.claim.Host(ClaimRelay), Token: token,
-		Upstream: a.up.Host(UpstreamRelay), ResolvConf: ResolvConf, Own: own,
+		Upstream: a.up.Host(UpstreamRelay), ResolvConf: conf, Own: own,
 		Build: guest,
 	})
 	if err != nil {
@@ -225,9 +307,16 @@ type Configuration struct {
 }
 
 // Configurations are the in-process configurations of role, in a fixed
-// order: for "relay" the three modes, and for "collector" the eight forms. A
-// module's go test runs its suite against each, so that each case runs at
-// least once where it applies.
+// order: for "relay" the three modes, host mode started with Segment,
+// then host mode without a segment (NoSegment), then container mode with no
+// resolver configuration (NoResolverConfig), then vm mode with no address on
+// its build interface (NoPreClaimAddress); for "collector" the eight
+// forms; for "release" the conforming fixture release; for "registry" the
+// conforming fixture registry in each form of base (RegistryForms); and for
+// "client" the model client (Clients); and for "executor" the model executor,
+// which needs docker (NeedsGuests). A module's go
+// test runs its suite against each, so that each case runs at least once
+// where it applies.
 func Configurations(role string) []Configuration {
 	var out []Configuration
 	switch role {
@@ -235,6 +324,9 @@ func Configurations(role string) []Configuration {
 		for _, m := range Modes {
 			out = append(out, Configuration{Name: m, New: func() (attach.Attachment, error) { return Relay(m) }})
 		}
+		out = append(out, Configuration{Name: NoSegment, New: func() (attach.Attachment, error) { return HostWithoutSegment(), nil }})
+		out = append(out, Configuration{Name: NoResolverConfig, New: func() (attach.Attachment, error) { return ContainerWithoutResolverConfig(), nil }})
+		out = append(out, Configuration{Name: NoPreClaimAddress, New: func() (attach.Attachment, error) { return VMWithoutPreClaimAddress(), nil }})
 	case "collector":
 		forms := Forms()
 		names := make([]string, 0, len(forms))
@@ -246,6 +338,52 @@ func Configurations(role string) []Configuration {
 			f := forms[n]
 			out = append(out, Configuration{Name: n, New: func() (attach.Attachment, error) { return Collector(f), nil }})
 		}
+	case "release":
+		out = append(out, Configuration{Name: "conforming", New: func() (attach.Attachment, error) { return Release(fixture.None) }})
+	case "registry":
+		for _, form := range RegistryForms {
+			out = append(out, Configuration{Name: form, New: func() (attach.Attachment, error) { return Registry(form, registryfixture.None) }})
+		}
+	case "client":
+		for _, c := range Clients {
+			out = append(out, Configuration{Name: c.Name, New: func() (attach.Attachment, error) { return Client(c.Config) }})
+		}
+	case "executor":
+		out = append(out, Configuration{Name: "model", New: func() (attach.Attachment, error) { return Executor("") }})
 	}
 	return out
 }
+
+// Release is an attachment of the fixture release with fault f, written to
+// a directory of its own that closing the attachment removes. Its binary is
+// built for this host and started as a process of it, its claim endpoint
+// on loopback, as the command starts a release's.
+func Release(f fixture.Fault) (attach.Release, error) {
+	dir, err := os.MkdirTemp("", "bw-conformance-fixture-release-")
+	if err != nil {
+		return nil, err
+	}
+	if err := fixture.Write(context.Background(), dir, f); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, fmt.Errorf("the fixture release %q: %w", f, err)
+	}
+	name := "fixture release"
+	if f != fixture.None {
+		name += " (" + string(f) + ")"
+	}
+	r, err := launch.NewRelease(name, dir, dir, false)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, err
+	}
+	return &ownedRelease{Release: r, dir: dir}, nil
+}
+
+// ownedRelease is a release attachment that removes its directory when it
+// is closed.
+type ownedRelease struct {
+	attach.Release
+	dir string
+}
+
+func (r *ownedRelease) Close() error { return errors.Join(r.Release.Close(), os.RemoveAll(r.dir)) }

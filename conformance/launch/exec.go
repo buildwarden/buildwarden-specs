@@ -42,14 +42,9 @@ func (a *execCollector) Start(_ context.Context, p attach.Params) (attach.Instan
 	if err != nil {
 		return nil, fmt.Errorf("%s: exec.env: %w", a.f.Path, err)
 	}
-	for _, n := range a.f.Exec.PassEnv {
-		if val, ok := os.LookupEnv(n); ok {
-			env = append(env, n+"="+val)
-		}
-	}
 	// The process outlives the start's context: it is ended by Stop.
 	cmd := exec.Command(program(a.f, argv[0]), argv[1:]...)
-	cmd.Env = env
+	cmd.Env = passEnv(env, a.f.Exec.PassEnv)
 	in := &process{f: a.f, values: v, cmd: cmd, done: make(chan struct{})}
 	cmd.Stdout, cmd.Stderr = &in.log, &in.log
 	if err := cmd.Start(); err != nil {
@@ -68,6 +63,19 @@ func (a *execCollector) Start(_ context.Context, p attach.Params) (attach.Instan
 		close(in.done)
 	}()
 	return in, nil
+}
+
+// passEnv is env with the variables names names of the harness's own
+// environment, those that are set there. It is never nil, which os/exec takes
+// for the whole of the harness's environment.
+func passEnv(env, names []string) []string {
+	env = append([]string{}, env...)
+	for _, n := range names {
+		if val, ok := os.LookupEnv(n); ok {
+			env = append(env, n+"="+val)
+		}
+	}
+	return env
 }
 
 // process is a component started as a process of this host.

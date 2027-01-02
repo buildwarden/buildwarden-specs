@@ -163,6 +163,21 @@ func TestSubcommands(t *testing.T) {
 				"relay-claim v0.4.0, conformance " + harness + ", against " + collectorTarget + ": 2 passed, 0 failed, 0 not applicable\n",
 		},
 		{
+			name: "run one case", s: threeReqs, cases: cited, args: []string{"run", "-target", collectorTarget, "-case", "claim-again"}, wantStatus: ExitOK,
+			wantOut: header(collectorTarget, "collector") + line("pass", "claim-again") +
+				"relay-claim v0.4.0, conformance " + harness + ", against " + collectorTarget + ": 1 passed, 0 failed, 0 not applicable\n",
+		},
+		{
+			name: "run named cases in the suite's order", s: threeReqs, cases: cited,
+			args: []string{"run", "-case", "claim-again", "-target", collectorTarget, "-case", "claim-ok"}, wantStatus: ExitOK,
+			wantOut: header(collectorTarget, "collector") + line("pass", "claim-ok") + line("pass", "claim-again") +
+				"relay-claim v0.4.0, conformance " + harness + ", against " + collectorTarget + ": 2 passed, 0 failed, 0 not applicable\n",
+		},
+		{
+			name: "run a case the suite does not have", s: threeReqs, cases: cited, args: []string{"run", "-target", collectorTarget, "-case", "claim-bad"}, wantStatus: ExitUsage,
+			wantErr: "-case \"claim-bad\" is no case of this suite, whose cases are:\n  claim-ok\n  claim-again\n",
+		},
+		{
 			name: "run with a failing case", s: threeReqs, cases: cited[:1], args: []string{"run", "-target", failingTarget}, wantStatus: ExitFail,
 			wantOut: "\nrelay-claim v0.4.0, conformance " + harness + ", against " + failingTarget + ": 0 passed, 1 failed, 0 not applicable\n",
 		},

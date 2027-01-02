@@ -283,6 +283,8 @@ var controlRefused = runner.Case{
 		for _, c := range []struct{ method, target string }{
 			{http.MethodGet, "/"}, {http.MethodGet, "/nothing"}, {http.MethodGet, "/v1/nothing"},
 			{http.MethodPost, "/v1/heartbeat"}, {http.MethodPost, "/exit"}, {http.MethodGet, "/heartbeat"},
+			// The truststores are served on artifacts alone.
+			{http.MethodGet, "/ca.jks"}, {http.MethodGet, "/ca.p12"},
 		} {
 			rep := w.control(c.method, c.target, nil)
 			if rep.status != http.StatusNotFound {

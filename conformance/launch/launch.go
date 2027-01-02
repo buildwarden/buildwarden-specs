@@ -6,8 +6,25 @@
 // runs as a process of this host; the exec and oci launchers for a relay,
 // which start each instance in the Linux sandbox (package sandbox), an exec
 // relay as a process and an oci relay as a container of the runtime the file
-// names; and the external launcher for a relay. A collector by oci and a
-// collector that listens are not built yet: the format names them so that it
+// names; the qemu launcher for a relay's VM image, which boots each instance
+// as a VM in the sandbox's relay namespace; the firecracker launcher, which
+// boots each instance of such an image there too, under firecracker, on
+// Linux on amd64 under KVM alone; on darwin, which has no sandbox,
+// the exec and qemu launchers for a relay on a frames link alone, and the vz
+// launcher, darwin's own, which boots a VM image under Apple's
+// Virtualization framework, each of which starts an instance as a process of
+// this host (an exec relay's upstream addresses being aliases of loopback,
+// and a VM's upstream NIC being on the harness's own network stack), any
+// other relay a launcher starts being an error there; the external launcher for a relay; and, for a relay's release,
+// which is files and not a running component, an attachment that reads its
+// source, starts its binary for this host as a process of it and, in the
+// sandbox, boots a VM of its files as the qemu launcher would. For a driver
+// registry, which is files too, it makes an attachment that reads them, and
+// for a client of registries one that runs the client's command as a process
+// of this host, against registries it serves on loopback. For an
+// executor it makes one that runs it in containers (package executor). A
+// collector by
+// oci and a collector that listens are not built yet: the format names them so that it
 // does not assume a collector is started as a process or is its own
 // claimant. A target that needs one of them is an error that says so, never
 // a skip.
@@ -21,6 +38,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +61,13 @@ const (
 	LogLimit = 1 << 20
 )
 
+// hostOS and hostArch are the operating system and the architecture the
+// launchers start components on.
+var (
+	hostOS   = runtime.GOOS
+	hostArch = runtime.GOARCH
+)
+
 // ErrNotBuilt is wrapped by the error for a target whose launcher or
 // attachment this harness does not build yet.
 var ErrNotBuilt = errors.New("not built by this harness yet")
@@ -50,8 +75,32 @@ var ErrNotBuilt = errors.New("not built by this harness yet")
 // Attach makes the attachment of the target f describes.
 func Attach(f target.File) (attach.Attachment, error) {
 	switch {
+	case f.Role == "release":
+		return NewRelease(f.Path, f.Release.Source, filepath.Dir(f.Path), true)
+	case f.Role == "registry":
+		return NewRegistry(f.Path, f.Registry.Base, filepath.Dir(f.Path), nil)
+	case f.Role == "client":
+		return NewClient(f)
+	case f.Role == "executor":
+		return executorTarget(f)
+	// Before darwin's: firecracker's own refusal says why it does not run
+	// on this host.
+	case f.Launcher == "firecracker":
+		return newFirecrackerRelay(f)
+	case f.Role == "relay" && f.Launcher != "external" && hostOS == "darwin":
+		return onDarwin(f, interfaceAddrs, probeRedirect)
+	case f.Launcher == "qemu":
+		return newQEMURelay(f)
+	case f.Launcher == "vz":
+		return newVZRelay(f)
 	case f.Role == "relay" && f.Launcher != "external":
-		return newSandboxRelay(f)
+		// Not returned as it is: a nil *sandboxRelay would be an attachment
+		// that is not nil.
+		a, err := newSandboxRelay(f)
+		if err != nil {
+			return nil, err
+		}
+		return a, nil
 	case f.Launcher == "oci":
 		return nil, fmt.Errorf("%s: the oci launcher for a collector is %w", f.Path, ErrNotBuilt)
 	case f.Role == "collector" && f.Collector.Attachment == "listens":

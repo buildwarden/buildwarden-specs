@@ -107,7 +107,7 @@ var macLearned = runner.Case{
 	Cites:   []string{"GUEST-4"},
 	Role:    "relay",
 	Ends:    true,
-	Applies: onFrames,
+	Applies: readsFrames,
 	Run: func(t *runner.T) {
 		r := startRelay(t)
 		r.claim()
@@ -156,7 +156,7 @@ var announced = runner.Case{
 	Cites:   []string{"GUEST-5"},
 	Role:    "relay",
 	Ends:    true,
-	Applies: onFrames,
+	Applies: readsFrames,
 	Run: func(t *runner.T) {
 		r := startRelay(t)
 		r.claim()
@@ -227,7 +227,7 @@ var captured = runner.Case{
 	Cites:   []string{"GUEST-6"},
 	Role:    "relay",
 	Ends:    true,
-	Applies: onFrames,
+	Applies: readsFrames,
 	Run: func(t *runner.T) {
 		r := startRelay(t)
 		r.claim()
@@ -268,7 +268,7 @@ var udpOnly = runner.Case{
 	Cites:   []string{"GUEST-7"},
 	Role:    "relay",
 	Ends:    true,
-	Applies: onFrames,
+	Applies: readsFrames,
 	Run: func(t *runner.T) {
 		r := startRelay(t)
 		r.claim()

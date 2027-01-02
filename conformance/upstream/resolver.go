@@ -76,6 +76,8 @@ type Resolver struct {
 	mode    Mode
 	queries []Query
 	servers []*dns.Server
+	// serving counts the servers that have not returned.
+	serving sync.WaitGroup
 }
 
 // StartResolver starts a resolver at addr:53 on n, answering from zone.
@@ -163,7 +165,7 @@ func (r *Resolver) serve(ctx context.Context) error {
 	for _, s := range servers {
 		started := make(chan struct{})
 		s.NotifyStartedFunc = func() { close(started) }
-		go func() { _ = s.ActivateAndServe() }()
+		r.serving.Go(func() { _ = s.ActivateAndServe() })
 		<-started
 	}
 	r.mu.Lock()
@@ -180,6 +182,10 @@ func (r *Resolver) shutdown() {
 	for _, s := range servers {
 		_ = s.Shutdown()
 	}
+	// Shutdown and the UDP server it stops both close the socket, and the one
+	// that comes second does not wait for the first: Shutdown may return with
+	// the port still bound. Once the server has returned too, it is free.
+	r.serving.Wait()
 }
 
 func (r *Resolver) handler(transport string) dns.HandlerFunc {

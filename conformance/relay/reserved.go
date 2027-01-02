@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/buildwarden/buildwarden-specs/conformance/truststore"
 )
 
 // The fixed paths of artifacts (relay-guest-api, The reserved host
@@ -22,6 +24,18 @@ var fixedPaths = map[string]string{
 	"/ca.crl":       http.MethodGet,
 	"/build-script": http.MethodGet,
 	"/bootstrap":    http.MethodGet,
+}
+
+// truststores are the truststore paths of artifacts (GUEST-58), served for
+// GET alone: they reserve no name, so a POST to one is an upload like any
+// other (GUEST-27, GUEST-31), and any other method is answered 404
+// (GUEST-32).
+var truststores = map[string]struct {
+	ctype string
+	body  func(*CA) []byte
+}{
+	truststore.JKSPath:    {truststore.JKSMediaType, func(c *CA) []byte { return c.JKS }},
+	truststore.PKCS12Path: {truststore.PKCS12MediaType, func(c *CA) []byte { return c.PKCS12 }},
 }
 
 // serveArtifacts serves the reserved host artifacts. The path is the
@@ -54,6 +68,10 @@ func (g *Guest) serveArtifacts(req *http.Request, scheme string) response {
 			// answer of the collector (BOOTCFG-3).
 			return g.serveInput(req, scheme, s.Bootstrap, "application/json", "no bootstrap config")
 		}
+	}
+	if ts, ok := truststores[path]; ok && req.Method == http.MethodGet {
+		// Not recorded: the relay's own trust material (GUEST-50).
+		return own(req, http.StatusOK, ts.ctype, ts.body(s.CA()))
 	}
 	if req.Method != http.MethodPost {
 		return refusalOf(req, http.StatusNotFound, "not found")
@@ -100,7 +118,7 @@ func exitCode(req *http.Request) (int64, error) {
 func (g *Guest) serveInput(req *http.Request, scheme string, fetch func(context.Context) Input, ctype, missing string) response {
 	s := g.session
 	if s.Completed() {
-		return refusalOf(req, http.StatusConflict, "the build has completed")
+		return completedRefusal(req)
 	}
 	in := fetch(g.ctx)
 	if !in.OK() {
@@ -114,13 +132,28 @@ func (g *Guest) serveInput(req *http.Request, scheme string, fetch func(context.
 // build, and returns it; after the completion it is refused instead.
 func (g *Guest) recordServed(req *http.Request, scheme string, rp response) response {
 	x := Exchange{Request: recorded(req, scheme), Status: rp.status, ResponseHeader: rp.head, ResponseBody: rp.body}
-	if err := g.session.Record(x); err != nil {
-		if errors.Is(err, ErrCompleted) {
-			return refusalOf(req, http.StatusConflict, "the build has completed")
-		}
+	o, err := g.session.open(x.Request)
+	switch {
+	case errors.Is(err, ErrCompleted):
+		return completedRefusal(req)
+	case err != nil:
+		g.session.relay.logf("recording %s: %v", x.URL, err)
+		return rp
+	}
+	defer o.sent()
+	rp.done = o.end
+	if err := g.session.record(o, x); errors.Is(err, ErrCutOff) {
+		return response{aborted: true, done: o.end}
+	} else if err != nil {
 		g.session.relay.logf("recording %s: %v", x.URL, err)
 	}
 	return rp
+}
+
+// completedRefusal is the reply to a request the relay would record after
+// the build has completed (GUEST-61).
+func completedRefusal(req *http.Request) response {
+	return refusalOf(req, http.StatusServiceUnavailable, "the build has completed")
 }
 
 // storeArtifact stores the body of a POST as an artifact (GUEST-27 to
@@ -139,18 +172,35 @@ func (g *Guest) storeArtifact(req *http.Request, scheme string) response {
 		rp.close = true
 		return rp
 	}
-	if s.Completed() {
-		return refusalOf(req, http.StatusConflict, "the build has completed")
+	o, err := s.open(recorded(req, scheme))
+	if errors.Is(err, ErrCompleted) {
+		return completedRefusal(req)
 	}
+	if err != nil {
+		s.relay.logf("artifact %s: %v", name, err)
+		rp := refusalOf(req, http.StatusInternalServerError, "storage error")
+		rp.close = true
+		return rp
+	}
+	rp := g.artifactReply(req, o, name)
+	rp.done = o.end
+	return rp
+}
+
+// artifactReply stores the body of req as the artifact name, whose exchange
+// is o, and is the reply to it.
+func (g *Guest) artifactReply(req *http.Request, o *openExchange, name string) response {
+	s := g.session
 	body := &limited{r: req.Body, left: ArtifactLimit}
-	rep, n, err := s.Artifact(g.ctx, recorded(req, scheme), name, body)
+	rep, n, err := s.artifact(g.ctx, o, name, body)
+	err = cutOffError(err)
 	switch {
+	case errors.Is(err, ErrCutOff):
+		return response{aborted: true}
 	case body.over:
 		rp := refusalOf(req, http.StatusRequestEntityTooLarge, "artifact size limit exceeded")
 		rp.close = true
 		return rp
-	case errors.Is(err, ErrCompleted):
-		return refusalOf(req, http.StatusConflict, "the build has completed")
 	case err != nil || rep.Status != http.StatusOK:
 		if err != nil {
 			s.relay.logf("artifact %s: %v", name, err)
@@ -199,7 +249,7 @@ func (g *Guest) serveCwd(req *http.Request, scheme string) response {
 		return refusalOf(req, http.StatusForbidden, "forbidden")
 	}
 	if s.Completed() {
-		return refusalOf(req, http.StatusConflict, "the build has completed")
+		return completedRefusal(req)
 	}
 	fetch := name
 	if strings.HasSuffix(p, "/") && name != "" {

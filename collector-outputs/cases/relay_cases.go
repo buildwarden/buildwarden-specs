@@ -188,19 +188,40 @@ var noTokenSent = runner.Case{
 	},
 }
 
-// isOutput says that a path is one of the outputs': the ledger, an artifact,
-// a capture, the environment or the console. A signal is not one.
+// isOutput says that a path is one of the outputs': the ledger, the
+// environment, or an output of the build. A signal is not one.
 func isOutput(p string) bool {
-	return p == "/v1/ledger" || p == "/v1/output" || p == "/v1/environment" ||
+	return p == "/v1/ledger" || p == "/v1/environment" || isBuildOutput(p)
+}
+
+// isBuildOutput says that a path is an output of the build: an artifact, a
+// capture or the console.
+func isBuildOutput(p string) bool {
+	return p == "/v1/output" ||
 		strings.HasPrefix(p, "/v1/artifacts/") || strings.HasPrefix(p, "/v1/captures/")
 }
 
-// ledgerFirst: the ledger request is opened before any other output of the
-// session (a signal may come before it), and is its only one; it ends, and
-// is answered, before the completion is sent, as is every output of the
-// build's requests.
+// beforeLedger is the outputs of the build among reqs that began before the
+// ledger request led (COLLOUT-26). The environment is not among them: a
+// relay may send it at the moment it opens the ledger request, and its
+// order is against the ledger's environment record (COLLOUT-27), not
+// against the request.
+func beforeLedger(reqs []collector.Request, led collector.Request) []collector.Request {
+	var early []collector.Request
+	for _, r := range reqs {
+		if isBuildOutput(r.Path) && r.Begin < led.Begin {
+			early = append(early, r)
+		}
+	}
+	return early
+}
+
+// ledgerFirst: the ledger request is opened before any output of the build
+// (a signal or the environment may come before it), and is its only one; it
+// ends, and is answered, before the completion is sent, as is every output
+// of the build's requests.
 var ledgerFirst = runner.Case{
-	Name:  "a relay opens the ledger request before any other output, sends one, and has it and every output answered before the completion",
+	Name:  "a relay opens the ledger request before any output of the build, sends one, and has it and every output answered before the completion",
 	Cites: []string{"COLLOUT-26", "COLLOUT-29"},
 	Role:  "relay",
 	Ends:  true,
@@ -214,10 +235,8 @@ var ledgerFirst = runner.Case{
 		if !ok {
 			t.Fatalf("the collector received no PUT /v1/ledger:\n%s", b.requests())
 		}
-		for _, r := range reqs {
-			if isOutput(r.Path) && r.Path != "/v1/ledger" && r.Begin < led.Begin {
-				t.Errorf("%s %s (event %d) began before PUT /v1/ledger (event %d):\n%s", r.Method, r.Path, r.Begin, led.Begin, b.requests())
-			}
+		for _, r := range beforeLedger(reqs, led) {
+			t.Errorf("%s %s (event %d) began before PUT /v1/ledger (event %d):\n%s", r.Method, r.Path, r.Begin, led.Begin, b.requests())
 		}
 		if n := b.count(http.MethodPut, "/v1/ledger"); n != 1 {
 			t.Errorf("the session sent %d ledger requests, want 1", n)

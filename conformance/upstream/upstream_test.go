@@ -251,6 +251,13 @@ func TestOrigins(t *testing.T) {
 		if e.Port == 443 && e.ServerName != e.Origin {
 			t.Errorf("server name %q, want %q", e.ServerName, e.Origin)
 		}
+		// Go's client offers the hybrid group, which the origin prefers.
+		if want := map[bool]tls.CurveID{true: tls.X25519MLKEM768}[e.Port == 443]; e.Group != want {
+			t.Errorf("GET %s negotiated %v, want %v", tt.url, e.Group, want)
+		}
+	}
+	if h := u.Origins.Handshakes(); h != 2 {
+		t.Errorf("%d handshakes on 443, want 2", h)
 	}
 	if got := Body("x", "/bytes/0"); len(got) != 0 {
 		t.Errorf("Body of /bytes/0 = %q, want none", got)
@@ -289,6 +296,10 @@ func TestOriginTLSRefusesAnUnknownName(t *testing.T) {
 	defer tc.Close()
 	if err := tc.Handshake(); err == nil {
 		t.Error("the handshake for a name no origin has succeeded")
+	}
+	// A handshake is counted though it failed and no request followed.
+	if h := u.Origins.Handshakes(); h != 1 {
+		t.Errorf("%d handshakes on 443, want 1", h)
 	}
 }
 

@@ -31,9 +31,19 @@ var limitedBroadcast = netip.MustParsePrefix("255.255.255.255/32")
 // Sandbox is the namespaces and links of one attachment's relay target.
 type Sandbox struct {
 	link Link
-	dir  string
-	ns   *os.File
-	book book[*Instance]
+	// guest says that the relay is a guest of a VM in the relay's
+	// namespace (the qemu and firecracker launchers): the relay's end of a
+	// veth link holds no address and is bridged to a tap, the guest's NIC.
+	guest bool
+	// persistentTaps says that the VM's program opens each tap by its name
+	// (GuestTaps), as firecracker does, and takes no descriptor: each tap
+	// is made persistent and let go before the program starts, since a tap
+	// that is still held cannot be opened again. It goes with the relay's
+	// network namespace.
+	persistentTaps bool
+	dir            string
+	ns             *os.File
+	book           book[*Instance]
 }
 
 // New builds the sandbox for the relay target f: its build link, and the
@@ -49,7 +59,12 @@ func New(f target.File) (*Sandbox, error) {
 	if err := hostProbe().check(f.Launcher); err != nil {
 		return nil, err
 	}
-	return newSandbox(link)
+	s, err := newSandbox(link)
+	if s != nil {
+		s.guest = f.Launcher == "qemu" || f.Launcher == "firecracker"
+		s.persistentTaps = f.Launcher == "firecracker"
+	}
+	return s, err
 }
 
 func hostProbe() Probe {
@@ -127,6 +142,9 @@ type Instance struct {
 	buildNS     *os.File
 	relayFrames *os.File
 	frames      net.Conn
+	// taps are the taps of a guest's veth links, in the order of GuestTaps;
+	// none when they are persistent, which nothing of the harness's holds.
+	taps []*os.File
 }
 
 // Reserve reserves an instance's slot of the address plan and its names.
@@ -147,6 +165,23 @@ func (in *Instance) Names() Names { return in.names }
 
 // Claim is the instance's claim endpoint.
 func (in *Instance) Claim() netip.AddrPort { return Claim(in.slot) }
+
+// Upstream is the instance's upstream link: the relay's address and the
+// harness's, each with the link's length. A guest is given them to
+// configure its upstream NIC with.
+func (in *Instance) Upstream() (relay, harness netip.Prefix) { return Upstream(in.slot) }
+
+// GuestNICs are a guest's NICs, open for its VM to inherit, the build link's
+// first, in the order of GuestMACs: a tap, or on a frame link the guest's
+// end of the socket pair. There are none unless the sandbox's relay is a
+// guest, and no tap when the taps are persistent: the VM's program then
+// opens each by its name in GuestTaps.
+func (in *Instance) GuestNICs() []*os.File {
+	if in.s.guest && in.relayFrames != nil {
+		return append([]*os.File{in.relayFrames}, in.taps...)
+	}
+	return in.taps
+}
 
 // Build makes the instance's namespaces and links. With pid 0 the relay's
 // network namespace is a new one, which Start starts the relay in; otherwise
@@ -211,6 +246,9 @@ func (in *Instance) links() error {
 	if err := inNS(in.s.ns, func() error { return up(n.Upstream, harness) }); err != nil {
 		return fmt.Errorf("the upstream link %s, the harness's end: %w", n.Upstream, err)
 	}
+	if in.s.guest {
+		return in.bridges()
+	}
 	if err := inNS(in.relayNS, func() error {
 		if err := up(n.Upstream, relay); err != nil {
 			return err
@@ -218,6 +256,58 @@ func (in *Instance) links() error {
 		return addDefaultRoute(harness.Addr())
 	}); err != nil {
 		return fmt.Errorf("the upstream link %s, the relay's end: %w", n.Upstream, err)
+	}
+	return nil
+}
+
+// bridges gives a guest its NICs on veth links: in the relay's namespace,
+// for each such link in turn, the build link's first, a tap and a bridge
+// that holds it and the relay's end of the link's veth. No address is put on
+// either: the guest holds the relay's. A frame link needs none: its socket
+// is the NIC.
+//
+// None of the three interfaces sends a frame of its own. A guest that serves
+// a frame link of its own on its NIC takes the build environment's MAC
+// address from the first frame it receives (relay-guest-api GUEST-4), which
+// is then the build environment's, as on a socket pair.
+func (in *Instance) bridges() error {
+	ends := []string{in.names.Build, in.names.Upstream}
+	for i, end := range ends {
+		if i == 0 && in.s.link.Kind == "frames" {
+			continue
+		}
+		err := inNS(in.relayNS, func() error {
+			tap, err := openTap(GuestTaps[i])
+			if err != nil {
+				return fmt.Errorf("the tap %s: %w", GuestTaps[i], err)
+			}
+			if in.s.persistentTaps {
+				// The tap outlives its file, which is closed at once, and
+				// is removed with the relay's namespace.
+				if err := persistTap(tap); err != nil {
+					return fmt.Errorf("the tap %s, made persistent: %w", GuestTaps[i], err)
+				}
+			} else {
+				in.taps = append(in.taps, tap)
+			}
+			if err := addBridge(GuestBridges[i]); err != nil {
+				return fmt.Errorf("the bridge %s: %w", GuestBridges[i], err)
+			}
+			for _, port := range []string{end, GuestTaps[i]} {
+				if err := setMaster(port, GuestBridges[i]); err != nil {
+					return fmt.Errorf("%s into the bridge %s: %w", port, GuestBridges[i], err)
+				}
+			}
+			for _, name := range []string{end, GuestTaps[i], GuestBridges[i]} {
+				if err := noIPv6Address(name); err != nil {
+					return fmt.Errorf("%s with no IPv6 address: %w", name, err)
+				}
+			}
+			return up(GuestBridges[i], netip.Prefix{}, end, GuestTaps[i])
+		})
+		if err != nil {
+			return fmt.Errorf("the guest's NIC on %s: %w", end, err)
+		}
 	}
 	return nil
 }
@@ -238,11 +328,12 @@ func up(name string, addr netip.Prefix, others ...string) error {
 	return nil
 }
 
-// Start starts cmd, an exec relay, in the instance's network namespace and
-// in a mount namespace of its own (see the package comment). On a frame link
-// the relay's end of the socket pair is its file descriptor 3.
+// Start starts cmd, an exec relay or a guest's VM, in the instance's network
+// namespace and in a mount namespace of its own (see the package comment).
+// On a frame link an exec relay's end of the socket pair is its file
+// descriptor 3; a VM's files are cmd's own (GuestNICs).
 func (in *Instance) Start(cmd *exec.Cmd) error {
-	if in.relayFrames != nil {
+	if in.relayFrames != nil && !in.s.guest {
 		cmd.ExtraFiles = []*os.File{in.relayFrames}
 	}
 	return startIn(in.relayNS, in.s.ResolvConf(), cmd)
@@ -292,7 +383,7 @@ func (in *Instance) Close() error {
 			errs = append(errs, err)
 		}
 	}
-	for _, f := range []*os.File{in.relayFrames, in.buildNS, in.relayNS} {
+	for _, f := range append(in.taps, in.relayFrames, in.buildNS, in.relayNS) {
 		if f != nil {
 			errs = append(errs, f.Close())
 		}

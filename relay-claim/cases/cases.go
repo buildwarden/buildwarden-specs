@@ -15,9 +15,11 @@
 // Not applicable by what a target declares, besides the role: the token
 // cases to a relay that cannot be started with a token (or without one);
 // the cases of one mode to the others (vm: CLAIM-37, CLAIM-38; host:
-// CLAIM-39; container: CLAIM-40; vm and host: CLAIM-41 and the refusal of
-// CLAIM-32); the host-mode case with a build_link to a relay whose build
-// link is not a frame link; the resolver configuration's cases to a relay
+// CLAIM-39; container: CLAIM-40 and the refusal of CLAIM-56; vm and host:
+// CLAIM-41, the refusal of CLAIM-32 and the claim CLAIM-56 takes); the host-mode case with a build_link to a relay whose build
+// link is not a frame link; the host-mode case without a build_link to a
+// relay that states no segment, and the refusal of one to a relay that
+// states its segment; the resolver configuration's cases to a relay
 // the harness gives none; and the claimant's cases to a collector that does
 // not claim.
 package cases
@@ -46,17 +48,26 @@ var Cases = slices.Concat([]runner.Case{
 	collectorURLRequired,
 	buildLinkInvalid,
 	upstreamDNSInvalid,
+	upstreamAllowInvalid,
+	upstreamAllowTaken,
+	trailingInvalid,
 	claimLimit,
 	collectorUnreachable,
+	collectorHTTPS,
+	upstreamRootsInvalid,
+	caLifetime,
 	environmentUnusable,
 	resolverOrder,
 	resolverDefault,
+	noResolverConfig,
 	noUsableResolver,
 	vmLink,
 	vmNoLink,
 	hostLink,
 	hostNoLink,
+	hostNoSegment,
 	containerRefusesLink,
+	containerRefusesAllow,
 	noDialIntoLink,
 	beforeTheReply,
 	readyRefused,
@@ -66,4 +77,4 @@ var Cases = slices.Concat([]runner.Case{
 	// The claimant.
 	claimantRequests,
 	claimantRetries,
-}, collectorToken(), captureModes(), upstreamRoots(), environmentLanded(), resolverFailover(), collectorAtURL())
+}, collectorToken(), captureModes(), trailingTaken(), upstreamRoots(), environmentLanded(), resolverFailover(), collectorAtURL())

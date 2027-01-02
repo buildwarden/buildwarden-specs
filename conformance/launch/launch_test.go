@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
+	"github.com/buildwarden/buildwarden-specs/conformance/release/fixture"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
@@ -23,9 +24,21 @@ const helperEnv = "BW_LAUNCH_HELPER"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) == "" {
-		os.Exit(m.Run())
+		code := m.Run()
+		// The fixture relay an image test built.
+		fixture.Cleanup()
+		os.Exit(code)
 	}
 	args := os.Args[1:]
+	if how := os.Getenv(vzrunEnv); how != "" {
+		os.Exit(standInRunner(how, args))
+	}
+	if how := os.Getenv(firecrackerEnv); how != "" {
+		os.Exit(standInFirecracker(how, args))
+	}
+	if os.Getenv(hostRelayEnv) != "" {
+		os.Exit(standInHostRelay(args))
+	}
 	// Only the variables the tests set are printed: a platform may add its
 	// own to a process's environment (Windows adds SYSTEMROOT).
 	var env []string
@@ -52,6 +65,11 @@ func TestMain(m *testing.M) {
 			fmt.Fprint(os.Stdout, "127.0.0.1:4100\nsecond line\n")
 		case a == "not-an-endpoint":
 			fmt.Fprint(os.Stdout, "relay is ready\n")
+		case strings.HasPrefix(a, "console="):
+			// A serial console: the line in pieces, with a CR LF ending.
+			line := strings.TrimPrefix(a, "console=")
+			fmt.Fprint(os.Stdout, line[:len(line)/2])
+			fmt.Fprint(os.Stdout, line[len(line)/2:]+"\r\n")
 		}
 	}
 	os.Exit(0)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
 	"github.com/buildwarden/buildwarden-specs/conformance/collector"
@@ -202,32 +203,27 @@ func captureModes() []runner.Case {
 }
 
 // upstreamRoots is a case for each of upstream_ca_certs holding the
-// origins' CA, with upstream_system_ca false and true, and holding another
-// CA only, with upstream_system_ca false. Each claims a fresh relay and has
-// the build fetch the origin over TLS: with the origins' CA the fetch
-// succeeds; with the other the relay must not trust the origin, which
+// origins' CA, holding another CA only, and null. Each claims a fresh relay
+// and has the build fetch the origin: with the origins' CA the fetch over
+// TLS succeeds; with the other the relay must not trust the origin, which
 // therefore receives no request over TLS. Where the origins' CA is sent, it
-// is the second certificate of a bundle whose first is another CA's, so that
-// every certificate of an entry must be trusted (CLAIM-26). Whether the
-// relay's system roots are in or out (CLAIM-27) is not checked: they are its
-// host's, and the origins' CA is never one of them.
+// is the second certificate of a bundle whose first is another CA's, so
+// that every certificate of an entry must be trusted. With null the relay
+// opens no upstream TLS connection at all, so the origin sees no handshake
+// on 443, and a fetch over HTTP still succeeds (CLAIM-26).
 func upstreamRoots() []runner.Case {
 	var out []runner.Case
 	for _, v := range []struct {
 		name    string
-		trusted bool
-		system  bool
+		verdict string
+		roots   string
 	}{
-		{"the origins' CA and upstream_system_ca false", true, false},
-		{"the origins' CA and upstream_system_ca true", true, true},
-		{"another CA only and upstream_system_ca false", false, false},
+		{"the origins' CA", "trusts the origin", "trusted"},
+		{"another CA only", "trusts no origin outside them", "other"},
+		{"null", "opens no upstream TLS connection", "null"},
 	} {
-		verdict := "trusts the origin"
-		if !v.trusted {
-			verdict = "trusts no origin outside them"
-		}
 		out = append(out, runner.Case{
-			Name:  "upstream TLS with " + v.name + " in the claim " + verdict,
+			Name:  "upstream TLS with " + v.name + " in the claim's upstream_ca_certs " + v.verdict,
 			Cites: []string{"CLAIM-26"},
 			Role:  "relay",
 			Ends:  true,
@@ -239,13 +235,18 @@ func upstreamRoots() []runner.Case {
 				if err != nil {
 					t.Fatalf("a CA: %v", err)
 				}
-				roots := string(other.PEM())
-				if v.trusted {
-					roots += string(r.up.CA.PEM())
+				var roots any
+				switch v.roots {
+				case "trusted":
+					roots = []string{string(other.PEM()) + string(r.up.CA.PEM())}
+				case "other":
+					roots = []string{string(other.PEM())}
+				default:
+					roots = nil
 				}
-				ca := accepted(t, "a claim with "+v.name, r.send(r.base().with(claim{"upstream_ca_certs": []string{roots}, "upstream_system_ca": v.system})))
+				ca := accepted(t, "a claim with "+v.name, r.send(r.base().with(claim{"upstream_ca_certs": roots})))
 				env := r.build(declaredLink(r.d))
-				if v.trusted {
+				if v.roots == "trusted" {
 					fetchOrigin(t, env, ca, "https", "/bytes/100")
 					return
 				}
@@ -258,10 +259,103 @@ func upstreamRoots() []runner.Case {
 						t.Errorf("the origin received %s %s over TLS from the relay", x.Method, x.Target)
 					}
 				}
+				if v.roots == "null" {
+					if h := r.up.Origins.Handshakes(); h != 0 {
+						t.Errorf("the relay began %d TLS handshakes with the origin, with upstream_ca_certs null", h)
+					}
+					fetchOrigin(t, env, ca, "http", "/bytes/100")
+				}
 			},
 		})
 	}
 	return out
+}
+
+// upstreamRootsInvalid sends a fresh relay a claim whose upstream_ca_certs
+// is absent, an empty array, and an array whose entry holds no certificate:
+// each is refused 400, naming upstream_ca_certs, and the relay is still
+// claimable (CLAIM-26, CLAIM-48).
+var upstreamRootsInvalid = runner.Case{
+	Name:  "a claim whose upstream_ca_certs is absent, empty or holds no certificate is answered 400 invalid claim",
+	Cites: []string{"CLAIM-26", "CLAIM-48"},
+	Role:  "relay",
+	Ends:  true,
+	Run: func(t *runner.T) {
+		r := startRelay(t, attach.Params{})
+		r.tunnel(collector.New(collector.Form{}, nil))
+		for _, v := range []struct {
+			name  string
+			roots any
+		}{
+			{"no upstream_ca_certs", remove},
+			{"an empty upstream_ca_certs", []string{}},
+			{"an upstream_ca_certs entry that holds no certificate", []string{"not a certificate"}},
+		} {
+			rep := r.send(r.base().with(claim{"upstream_ca_certs": v.roots}))
+			if refusal(t, "a claim with "+v.name, rep, http.StatusBadRequest, "invalid claim: ", false) &&
+				!strings.Contains(string(rep.Body), "upstream_ca_certs") {
+				t.Errorf("the refusal %q of a claim with %s does not name upstream_ca_certs", rep.Body, v.name)
+			}
+		}
+		accepted(t, "a valid claim after the refusals", r.send(r.base()))
+	},
+}
+
+// collectorHTTPS claims a fresh relay with an https collector_url whose
+// name the claim's resolver gives an address where nothing serves TLS: no
+// relay can request it, and one with no roots for a collector cannot even
+// try, so the start fails and the relay is spent (CLAIM-23, CLAIM-50).
+var collectorHTTPS = runner.Case{
+	Name:  "an https collector_url the relay cannot request fails its start with 500",
+	Cites: []string{"CLAIM-23", "CLAIM-50"},
+	Role:  "relay",
+	Ends:  true,
+	Run: func(t *runner.T) {
+		r := startRelay(t, attach.Params{})
+		r.up.Resolvers[0].Set(collectorName, nobodyAddr)
+		rep := r.send(r.base().with(claim{"collector_url": "https://" + collectorName + "/"}))
+		if refusal(t, "the claim", rep, http.StatusInternalServerError, "relay start failed: ", false) {
+			r.notAnswering("after the 500", true)
+		}
+	},
+}
+
+// caLifetime claims a fresh relay with build_timeout_seconds of 48 hours,
+// and another without the field: the reply's CA is valid until the claim's
+// time plus 49 hours, and plus 25 hours, each within a minute, since the
+// claim's time is the relay's (CLAIM-55). The first relay is stopped before
+// the second starts, since both serve the build at the same address.
+var caLifetime = runner.Case{
+	Name:  "the relay's CA covers the build: build_timeout_seconds plus an hour, at least 25 hours",
+	Cites: []string{"CLAIM-55"},
+	Role:  "relay",
+	Ends:  true,
+	Run: func(t *runner.T) {
+		up := defaultWorld(t)
+		for _, v := range []struct {
+			name    string
+			timeout any
+			want    time.Duration
+		}{
+			{"build_timeout_seconds 172800", 172800, 49 * time.Hour},
+			{"no build_timeout_seconds", remove, 25 * time.Hour},
+		} {
+			r := newRun(t, up, attach.Params{})
+			r.tunnel(collector.New(collector.Form{}, nil))
+			sent := time.Now()
+			ca := accepted(t, "a claim with "+v.name, r.send(r.base().with(claim{"build_timeout_seconds": v.timeout})))
+			got := time.Now()
+			lo, hi := sent.Add(v.want-time.Minute), got.Add(v.want+time.Minute)
+			if ca.NotAfter.Before(lo) || ca.NotAfter.After(hi) {
+				t.Errorf("a claim with %s, sent at %s: the CA is valid until %s, want %s after the claim, within a minute",
+					v.name, sent.UTC().Format(time.RFC3339), ca.NotAfter.UTC().Format(time.RFC3339), v.want)
+			}
+			// The next relay serves at the same build address.
+			if err := r.in.Stop(); err != nil {
+				t.Errorf("stopping the relay claimed with %s: %v", v.name, err)
+			}
+		}
+	},
 }
 
 // payload is s in standard base64 with padding, as a claim's byte string.

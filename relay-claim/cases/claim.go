@@ -8,6 +8,7 @@ import (
 	"github.com/buildwarden/buildwarden-specs/conformance/claimant"
 	"github.com/buildwarden/buildwarden-specs/conformance/collector"
 	"github.com/buildwarden/buildwarden-specs/conformance/runner"
+	"github.com/buildwarden/buildwarden-specs/conformance/upstream"
 	relayclaim "github.com/buildwarden/buildwarden-specs/relay-claim"
 )
 
@@ -30,7 +31,11 @@ var authorizedClaim = runner.Case{
 	Run: func(t *runner.T) {
 		in := t.Instance(attach.Params{})
 		d := t.Declared()
-		cfg := claimant.Config{UpstreamDNS: []string{t.Network(attach.Upstream).Address().String()}}
+		root, err := upstream.NewCA()
+		if err != nil {
+			t.Fatalf("a CA: %v", err)
+		}
+		cfg := claimant.Config{UpstreamDNS: []string{t.Network(attach.Upstream).Address().String()}, UpstreamCACerts: []string{string(root.PEM())}}
 		if d.BuildLink != nil {
 			cfg.BuildLink = &claimant.BuildLink{Prefix: d.BuildLink.Prefix, Relay: d.BuildLink.Relay, Guest: d.BuildLink.Guest}
 		}

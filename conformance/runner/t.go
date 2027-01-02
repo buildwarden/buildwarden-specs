@@ -8,6 +8,8 @@ import (
 	"sync"
 
 	"github.com/buildwarden/buildwarden-specs/conformance/attach"
+	"github.com/buildwarden/buildwarden-specs/conformance/executor"
+	"github.com/buildwarden/buildwarden-specs/conformance/registry"
 	"github.com/buildwarden/buildwarden-specs/conformance/target"
 )
 
@@ -44,6 +46,59 @@ func (t *T) Network(s attach.Side) attach.Network {
 		t.Fatalf("the %s side: %v", s, err)
 	}
 	return n
+}
+
+// Release is the release under test, for a case of the role "release". An
+// attachment that is not a release's fails the case.
+func (t *T) Release() attach.Release {
+	r, ok := t.a.(attach.Release)
+	if !ok {
+		t.Fatalf("the component under test is a %s, not a release", t.a.Declared().Role)
+	}
+	return r
+}
+
+// Registry is the driver registry under test, for a case of the role
+// "registry".
+func (t *T) Registry() *registry.Source {
+	r, ok := t.a.(attach.Registry)
+	if !ok {
+		t.Fatalf("the component under test is a %s, not a registry", t.a.Declared().Role)
+	}
+	return r.Files()
+}
+
+// Client is the client of driver registries under test, for a case of the
+// role "client".
+func (t *T) Client() attach.Client {
+	c, ok := t.a.(attach.Client)
+	if !ok {
+		t.Fatalf("the component under test is a %s, not a client", t.a.Declared().Role)
+	}
+	return c
+}
+
+// Guest is a guest to run the executor under test in, for a case of the role
+// "executor": a fresh one, closed when the case ends, whose log a failure
+// gives.
+func (t *T) Guest(s executor.Setup) *executor.Guest {
+	e, ok := t.a.(attach.Executor)
+	if !ok {
+		t.Fatalf("the component under test is a %s, not an executor", t.a.Declared().Role)
+	}
+	g, err := e.Lab().Start(t.ctx, s)
+	if err != nil {
+		t.Fatalf("starting a guest: %v", err)
+	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("%s", g.Log())
+		}
+		if err := g.Close(); err != nil {
+			t.Errorf("closing a guest: %v", err)
+		}
+	})
+	return g
 }
 
 // Instance is an instance of the component under test started with p: a

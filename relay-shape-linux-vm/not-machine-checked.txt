@@ -1,0 +1,27 @@
+# The requirements of relay-shape-linux-vm/v1.md that no case of its suite checks, one to a
+# line: the identifier, a space and the reason (see the README's conventions).
+LINUXVM-6 A requirement of the launcher, which the suite does not run; the suite's own boot reads no contents.
+LINUXVM-7 A requirement of the launcher, which the suite does not run: the suite boots the image as this says, and holds no launcher to it.
+LINUXVM-8 A requirement of the launcher, which the suite does not run.
+LINUXVM-9 A requirement of the launcher, which the suite does not run.
+LINUXVM-10 A requirement of the launcher, which the suite does not run.
+LINUXVM-11 A requirement of the launcher, which the suite does not run; the suite's boot gives the machine exactly the memory the entry states.
+LINUXVM-12 A requirement of the launcher, which the suite does not run.
+LINUXVM-15 What the firewall drops is not seen from one accepted claim; the image's builder checks its rules (in buildwarden-relay, cargo xtask appliance check-firewall), and relay-guest-api's GUEST-57 case checks the claim endpoint's address against a relay target.
+LINUXVM-16 A requirement of the launcher, which the suite does not run; the relay's refusal of a claim without a build_link is relay-claim's CLAIM-38, which that suite checks against a relay target.
+LINUXVM-17 A requirement of the launcher, which the suite does not run.
+LINUXVM-18 The harness's machine always has an entropy device, so whether the image waited for it is not seen.
+LINUXVM-19 The ports are bound for the build environment, which the suite does not run; the relay suites do, against a relay target. The harness's machine has no disk, so a boot shows that the image needs none.
+LINUXVM-21 A requirement of the launcher, which the suite does not run.
+# LINUXVM-22 is cited by a case, which boots with warden.claim_token missing and nothing else
+# wrong. So it does not see that the reason is given without the claim token, nor the other
+# causes of a stop: the image's builder tests what its words' refusals say (in
+# buildwarden-relay, appliance/init/src/keys.rs). Nor does it see that a failed announcement
+# of the upstream address does not stop a boot, which the builder tests too (boot.rs there).
+# The harness's machine powers off, so the case does not see a stop on a machine with no
+# power-off: the builder checks that it is reset (cargo xtask appliance check there, on x86_64)
+# and tests that a kernel log that has lost its first records gives no end to use (end.rs
+# there). That such a stop uses the power-off is read in the code (boot.rs there).
+LINUXVM-23 A relay's exit after its claim is not something a claimant can ask for, and the harness's machine powers off, so no reset is seen; the image's builder checks it (in buildwarden-relay, cargo xtask appliance check: a relay's exit powers the machine off and, on x86_64, a boot that stops resets a machine with no power-off).
+LINUXVM-24 A requirement of the launcher, which the suite does not run.
+LINUXVM-25 A requirement of the launcher, which the suite does not run; the harness's own machine has a power-off, which LINUXVM-22's case sees the image use, and no case ends a machine by a reset.
