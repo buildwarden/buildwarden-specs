@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # The release checks measure the change from the merge base with main,
-      # and a program trunk's harness from its newest pre-release tag, so the
-      # checkout has the whole history and the tags.
+      # and the harness from its newest pre-release tag, so the checkout has
+      # the whole history and the tags.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -27,10 +27,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: conformance/go.mod
-      # A change into or on a program trunk, program/**, is held to the
-      # program's release rules: see check-release in the Makefile.
       - run: make check
         env:
-          PROGRAM: ${{ startsWith(github.base_ref || github.ref_name, 'program/') && '1' || '' }}
           # The branch a pull request goes to, or the one pushed.
           INTO: ${{ github.base_ref || github.ref_name }}

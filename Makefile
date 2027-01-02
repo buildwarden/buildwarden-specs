@@ -21,10 +21,13 @@ SPECCHECK := go run ./conformance/internal/speccheck
 # The ref a change is measured from by the release checks.
 BASE ?= origin/main
 
-# Set (to anything) when the change is a program trunk's, such as a pull
-# request into program/componentization: check-release then holds it to the
-# program's rules (speccheck release -program). ci sets it on program/**.
-PROGRAM ?=
+# Set (to anything) when the change goes to a pre-release branch, one whose
+# changes are tagged as pre-releases until they are released: check-release and
+# check-ledger then hold it to that branch's rules (release -program). main is
+# one until BuildWarden 1.0.0, so it is set here, for ci and a checkout alike;
+# the change that releases 1.0.0 empties it. PROGRAM= on the command line
+# checks by the rules main has from then on.
+PROGRAM ?= 1
 
 # The branch the change goes to, when it is known: ci sets it, and the
 # development loop names it in WF_TRUNK. check-ledger measures a schema and its
@@ -88,20 +91,19 @@ check-tidy:
 
 # A change to a directory adds a version to its CHANGELOG.md higher than its
 # newest tag, and a changed specification's go.mod names the harness version
-# at the head of conformance/CHANGELOG.md. With PROGRAM, a program trunk's
-# change heads a changed directory with the next minor after its newest
-# release, the version the loop's pre-release tags are of, and a changed
-# specification names, unless the harness's head is released, the
-# pre-release of it the tree's harness is: its newest tag, or, when the
-# change touches the harness, the next -dev tag wf tag-next pushes. The
-# newest-tag rule counts releases only, so main's patches may stay below a
-# program's pre-releases. The
-# change is measured from the merge base of BASE and HEAD, so the history and
-# the tags must be there. A program trunk's harness alone is measured from
-# its newest pre-release tag of its head, once it has one: from main, the
-# trunk's own harness work would count as every change's.
+# at the head of conformance/CHANGELOG.md. With PROGRAM, a changed directory
+# is headed by the next minor after its newest release, the version its
+# pre-release tags are of, and a changed specification names, unless the
+# harness's head is released, the pre-release of it the tree's harness is:
+# its newest tag, or, when the change touches the harness, the next -dev tag.
+# The newest-tag rule counts releases only, so a patch may stay below the
+# version a pre-release is of. The change is measured from the merge base of
+# BASE and HEAD, so the history and the tags must be there. With PROGRAM the
+# harness alone is measured from its newest pre-release tag of its head, once
+# it has one: the merge base does not say whether the tree's harness is the
+# one tagged.
 check-release:
-	@echo "speccheck release: from $(BASE)$(if $(PROGRAM), (a program trunk's change))"; \
+	@echo "speccheck release: from $(BASE)$(if $(PROGRAM), (a pre-release branch's change))"; \
 	$(SPECCHECK) release -base $(BASE) $(if $(PROGRAM),-program) $(SPECS)
 
 # The ledger format's documents, in LEDGER: each module builds, and
